@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#3d9df6" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23ff8a1f'/%3E%3Crect x='10' y='10' width='44' height='44' rx='11' fill='%23ffd43b' stroke='%2317235c' stroke-width='5'/%3E%3Ccircle cx='32' cy='32' r='10' fill='%23ff5fa2' stroke='%2317235c' stroke-width='5'/%3E%3C/svg%3E" />
+    <meta name="description" content="Marcos Locos: party game 3D de equilibrio para 1 jugador contra 3 CPUs. Inclina tu marco, guía el disco y descubre el dibujo oculto." />
+    <title>Marcos Locos · Party game 3D de equilibrio</title>
+  </head>
+  <body data-phase="menu">
+    <!-- Per-panel cartoon skies sit behind the transparent WebGL canvas. -->
+    <div id="sky" aria-hidden="true"></div>
+    <canvas id="game" aria-label="Vista 3D de los cuatro marcos de Marcos Locos"></canvas>
+
+    <!-- In-game HUD: 4 cells, global timer and big countdown. -->
+    <div id="hud">
+      <div id="hud-grid"></div>
+      <div id="timer" class="timer" title="Tiempo restante">
+        <svg viewBox="0 0 24 24" class="timer-icon" aria-hidden="true">
+          <circle cx="12" cy="13" r="8.2" fill="none" stroke="currentColor" stroke-width="2.6" />
+          <path d="M12 8.6V13l2.9 1.8M9.3 2.8h5.4" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+        </svg>
+        <span id="timerValue">30</span><span class="timer-unit">s</span>
+      </div>
+      <div id="countdown" class="countdown" aria-live="assertive"></div>
+    </div>
+
+    <!-- Start menu -->
+    <div id="menu" class="overlay overlay-menu" role="dialog" aria-modal="true" aria-labelledby="gameTitle">
+      <div class="menu-panel">
+        <div class="menu-dots" aria-hidden="true"></div>
+        <button id="soundBtnMenu" class="icon-btn sound-btn" type="button" aria-label="Activar o desactivar sonido"></button>
+
+        <header class="logo-wrap">
+          <div class="kicker"><span class="kicker-dot"></span>PARTY GAME DE EQUILIBRIO<span class="kicker-dot"></span></div>
+          <h1 class="logo" id="gameTitle" aria-label="Marcos Locos">
+            <span class="logo-row"><span class="logo-word word-marcos" data-text="MARCOS">MARCOS</span></span>
+            <span class="logo-row logo-row-2"><span class="logo-word word-locos" data-text="LOCOS">LOCOS</span>
+              <svg class="logo-spark" viewBox="0 0 64 64" aria-hidden="true">
+                <path d="M32 3l7.8 17.3L59 22.4 43.4 36l4.8 20L32 45.3 15.8 56l4.8-20L5 22.4l19.2-2.1z" fill="#ffe14d" stroke="#17235c" stroke-width="5" stroke-linejoin="round"/>
+              </svg>
+            </span>
+          </h1>
+          <p class="tagline">Inclina tu marco, guía el disco y descubre el dibujo secreto antes que nadie.</p>
+        </header>
+
+        <div class="menu-columns">
+          <section class="how-card" aria-labelledby="howTitle">
+            <h2 id="howTitle" class="section-title"><span class="title-chip chip-blue">1</span>Cómo se juega</h2>
+            <ol class="steps">
+              <li>
+                <span class="step-icon step-move" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <p><strong>Muévete por tu marco.</strong> Se inclina hacia donde pisas y el disco rueda cuesta abajo.</p>
+              </li>
+              <li>
+                <span class="step-icon step-tile" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1.8" fill="currentColor"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1.8" fill="currentColor"/><rect x="13" y="13" width="7.5" height="7.5" rx="1.8" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>
+                </span>
+                <p><strong>Guía el disco</strong> sobre las 25 casillas para destapar el dibujo oculto.</p>
+              </li>
+              <li>
+                <span class="step-icon step-jump" aria-hidden="true">
+                  <svg viewBox="0 0 24 24"><path d="M12 20V7M8 10.5L12 6l4 4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <p><strong>Esquiva el disco.</strong> Si te golpea te aturde 1 segundo. ¡Salta para pasar por encima!</p>
+              </li>
+            </ol>
+
+            <div class="controls-box">
+              <div class="control-row">
+                <div class="keys" aria-label="Teclas W, A, S, D o flechas">
+                  <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd>
+                  <span class="or">o</span>
+                  <kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd>
+                </div>
+                <span class="control-label">Moverse</span>
+              </div>
+              <div class="control-row">
+                <div class="keys"><kbd class="key-wide">ESPACIO</kbd><span class="or">o</span><span class="touch-pill">TOQUE</span></div>
+                <span class="control-label">Saltar</span>
+              </div>
+              <p class="touch-note">En móvil y tablet: joystick táctil y botón de salto.</p>
+            </div>
+          </section>
+
+          <section class="setup-card" aria-label="Configuración de la partida">
+            <div class="setup-head">
+              <h2 class="section-title"><span class="title-chip chip-pink">2</span>Elige tu personaje</h2>
+              <span class="setup-hint">1 humano vs. 3 CPUs</span>
+            </div>
+            <div id="charGrid" class="char-grid" role="radiogroup" aria-label="Personaje"></div>
+
+            <div class="setup-head setup-head-diff">
+              <h2 class="section-title"><span class="title-chip chip-yellow">3</span>Dificultad CPU</h2>
+            </div>
+            <div id="diffRow" class="diff-row" role="radiogroup" aria-label="Dificultad de la CPU"></div>
+            <p id="diffDesc" class="diff-desc" aria-live="polite"></p>
+
+            <button id="playBtn" class="btn-play" type="button">
+              <span class="btn-play-label">¡JUGAR!</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <p class="rule-line">Gana quien complete su dibujo o tenga más casillas a los <strong>30 segundos</strong>.</p>
+          </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Winner / result screen -->
+    <div id="winner" class="overlay overlay-winner is-hidden" role="dialog" aria-modal="true" aria-labelledby="winnerTitle">
+      <canvas id="confetti" aria-hidden="true"></canvas>
+      <div class="winner-card">
+        <div class="winner-burst" aria-hidden="true"></div>
+        <div class="winner-eyebrow" id="winnerEyebrow">FIN DE LA PARTIDA</div>
+        <div id="winnerAvatar" class="winner-avatar" aria-hidden="true"></div>
+        <h2 id="winnerTitle" class="winner-title">¡GANA TOBY!</h2>
+        <p id="winnerSubtitle" class="winner-subtitle"></p>
+        <div id="winnerReason" class="winner-reason"></div>
+        <ol id="ranking" class="ranking" aria-label="Clasificación"></ol>
+        <div class="winner-actions">
+          <button id="replayBtn" class="btn-play btn-replay" type="button" aria-label="Reiniciar partida">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 10-2.3 6.3M20 4.5V11h-6.4" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Jugar otra vez</span>
+          </button>
+          <button id="menuBtn" class="btn-secondary" type="button">Volver al menú</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="fatal" class="fatal is-hidden" role="alert"></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
