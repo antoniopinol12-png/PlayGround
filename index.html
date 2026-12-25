@@ -1,100 +1,120 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>Valle Etheria</title>
-<style>
-:root{--ink:#172234;--paper:#f6e8c8;--gold:#f6c94e;--grass:#77b255}*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#10192a;font-family:"Trebuchet MS",sans-serif;color:var(--ink);touch-action:none}canvas{display:block;width:100%;height:100%;image-rendering:pixelated}.hud{position:absolute;left:12px;right:12px;top:10px;height:58px;pointer-events:none}.topbar{height:58px;display:flex;align-items:center;justify-content:space-between}.brand{background:#17243beF;border:3px solid #e9d79e;border-radius:8px;box-shadow:0 4px #0a1020;color:#fff;padding:8px 12px;font-size:14px;font-weight:900;text-shadow:2px 2px #0a1020}.brand small{display:block;color:#f6c94e;font-size:9px}.hudbuttons{display:flex;gap:8px;pointer-events:auto}.circle{width:48px;height:48px;border:3px solid #e9d79e;border-radius:50%;background:#17243bee;color:#fff;font-size:22px;box-shadow:0 4px #0a1020;cursor:pointer}.toast{position:absolute;top:76px;left:50%;transform:translateX(-50%) translateY(-15px);max-width:80%;background:#17243bf2;color:#fff;border:3px solid #e9d79e;border-radius:8px;padding:10px 14px;text-align:center;font-weight:bold;opacity:0;transition:.25s;pointer-events:none}.toast.show{opacity:1;transform:translateX(-50%)}
-.panel{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:#10192ae8;z-index:20}.panel.show{display:flex}.window{width:min(760px,calc(100% - 24px));max-height:calc(100% - 24px);overflow:auto;background:#f8edca;border:5px solid #17243b;border-radius:10px;box-shadow:0 12px 0 #0a1020;padding:18px}.window h2{margin:0 0 12px;text-align:center;text-transform:uppercase}.close{float:right}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.choice{border:4px solid #9a8a62;border-radius:10px;padding:14px 8px;text-align:center;background:#fff7dc;cursor:pointer}.choice.selected{border-color:#e7ad34}.choice .sprite{height:80px;font-size:55px;display:grid;place-items:center}.choice h3{margin:4px}.choice small{color:#657}.atk,.moves{display:grid;gap:6px}.move{border:3px solid #a08c58;border-radius:8px;background:#fff8df;padding:8px;text-align:left;font-weight:bold}.move:disabled{opacity:.45}.move b{float:right}.tag{display:inline-block;padding:2px 6px;border-radius:10px;color:#fff;font-size:11px}.plant{background:#57a84e}.fire{background:#df6644}.water{background:#4898d0}.normal{background:#999}.battle{position:absolute;inset:0;display:none;background:linear-gradient(#91cdd3 0 43%,#73a95b 43%);z-index:15}.battle.show{display:block}.arena{height:58%;position:relative}.mon{position:absolute;width:150px;height:150px;display:grid;place-items:center;font-size:110px;filter:drop-shadow(0 10px #52783d55);transition:.35s}.enemy-mon{right:14%;top:12%;transform:scale(.9)}.player-mon{left:11%;bottom:-12%}.damage{animation:hit .35s}@keyframes hit{50%{transform:translateX(15px) scale(.9);filter:brightness(2)}}.battlebox{position:absolute;bottom:0;width:100%;height:42%;background:#17243b;border-top:6px solid #e9d79e;padding:10px;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(220px,.95fr);gap:10px}.enemybar,.playerbar{position:absolute;width:220px;background:#fffdf1;border:4px solid #17243b;border-radius:8px;padding:8px;font-weight:bold}.enemybar{right:20px;top:16px}.playerbar{left:20px;bottom:26px}.hp{height:10px;background:#d85b54;margin-top:5px;border:2px solid #17243b}.hp div{height:100%;background:#78c95c}.battlelog{color:#fff;align-self:center;font-size:16px}.movegrid{display:grid;grid-template-columns:1fr 1fr;gap:7px}.battlemove{min-height:62px;border:3px solid #e9d79e;border-radius:8px;background:#f8edca;color:#17243b;font-weight:bold}.battlemove:disabled{filter:grayscale(.8);opacity:.6}.inventory-list{display:grid;grid-template-columns:1fr 1fr;gap:8px}.item{display:flex;align-items:center;gap:10px;background:#fff7dc;border:3px solid #9a8a62;border-radius:8px;padding:8px}.item-icon{font-size:34px}.item button{margin-left:auto}.team{display:flex;gap:8px;flex-wrap:wrap}.teamcrea{width:calc(25% - 6px);min-width:120px;border:3px solid #9a8a62;border-radius:8px;padding:8px;text-align:center;background:#fff7dc}.teamcrea .face{font-size:46px}.save-row{display:flex;gap:8px}.save-row button{flex:1}.dpad{position:absolute;left:14px;bottom:14px;width:150px;height:150px;display:none;z-index:8}.dpad button,.action{border:3px solid #e9d79e;background:#17243bd0;color:#fff;border-radius:12px;box-shadow:0 4px #0a1020}.dpad button{position:absolute;width:48px;height:48px;font-size:20px}.dpad .up{left:51px;top:0}.dpad .down{left:51px;bottom:0}.dpad .left{left:0;top:51px}.dpad .right{right:0;top:51px}.actionpad{position:absolute;right:18px;bottom:18px;width:82px;height:82px;border-radius:50%;border:4px solid #e9d79e;background:#d94f50;color:#fff;font-size:26px;font-weight:bold;display:none;z-index:8;box-shadow:0 6px #781f2c}
-@media(pointer:coarse),(max-width:900px){.dpad,.actionpad{display:block}.hud{top:6px}.brand{font-size:11px}.battlebox{grid-template-columns:1fr 1.25fr}.enemybar,.playerbar{width:180px}.mon{font-size:78px;width:120px;height:120px}.battlemove{min-height:58px}.cards{gap:5px}.choice{padding:8px 4px}.choice .sprite{font-size:42px;height:62px}.window{padding:10px}.teamcrea{min-width:90px}.inventory-list{grid-template-columns:1fr}}
-</style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#17243b">
+<title>Valle Etheria — RPG de criaturas</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317243b'/%3E%3Ccircle cx='16' cy='17' r='7' fill='%2358be5a'/%3E%3Crect x='14' y='6' width='4' height='6' fill='%238fe07b'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="game"></canvas>
-<div id="errorDisplay" role="alert" style="display:none;position:absolute;z-index:100;left:12px;right:12px;bottom:12px;max-height:30vh;overflow:auto;background:#651f28;color:#fff;border:3px solid #ffc8a0;border-radius:8px;padding:10px;font:13px monospace;white-space:pre-wrap"></div>
-<div class="hud"><div class="topbar"><div class="brand"><small>AVENTURA 2D</small>VALLE ETHERIA</div><div class="hudbuttons"><button class="circle" id="teamBtn" title="Equipo">♟</button><button class="circle" id="bagBtn" title="Inventario">◈</button><button class="circle" id="saveBtn" title="Guardar">▣</button></div></div></div>
-<div class="toast" id="toast"></div>
-<div class="dpad"><button class="up" data-dir="up">▲</button><button class="left" data-dir="left">◀</button><button class="right" data-dir="right">▶</button><button class="down" data-dir="down">▼</button></div><button class="actionpad" id="actionBtn">A</button>
+<canvas id="worldCanvas" aria-label="Valle Etheria"></canvas>
 
-<div class="panel show" id="startPanel"><div class="window"><h2>Elige tu compañero</h2><div class="cards" id="starterCards"></div></div></div>
-<div class="panel" id="bagPanel"><div class="window"><button class="circle close" data-close="bagPanel">×</button><h2>Inventario</h2><div id="items" class="inventory-list"></div></div></div>
-<div class="panel" id="teamPanel"><div class="window"><button class="circle close" data-close="teamPanel">×</button><h2>Equipo (máx. 4)</h2><div id="teamList" class="team"></div></div></div>
-<div class="panel" id="savePanel"><div class="window"><h2>Guardar partida</h2><p id="saveText">Tu progreso se guarda en este dispositivo.</p><div class="save-row"><button class="move" id="saveNow">Guardar</button><button class="move" id="loadNow">Cargar</button><button class="move" data-close="savePanel">Cerrar</button></div></div></div>
+<div id="errorDisplay" role="alert"></div>
 
-<div class="battle" id="battle"><div class="arena"><div class="enemybar" id="enemyBar"></div><div class="playerbar" id="playerBar"></div><div class="mon enemy-mon" id="enemyMon">♞</div><div class="mon player-mon" id="playerMon">🌿</div></div><div class="battlebox"><div class="battlelog" id="battleLog">¿Qué hará tu criatura?</div><div class="movegrid" id="moveGrid"></div></div></div>
-<script>
-const C=document.getElementById('game'),X=C.getContext('2d');X.imageSmoothingEnabled=false;
-const W=960,H=600,T=32;let keys={},state,menu='start',battle=null,dialog=null,last=0;
-const species={
- sprig:{name:'Brotil',type:'plant',icon:'🌱',evol:'Floreón',moves:['Hoja filo','Crecimiento','Zarpazo','Látigo solar']},
- ember:{name:'Cendrix',type:'fire',icon:'🔥',evol:'Piroleón',moves:['Chispa','Ráfaga','Zarpazo','Garra ígnea']},
- bubble:{name:'Gotita',type:'water',icon:'💧',evol:'Marcor',moves:['Burbujas','Chorro','Zarpazo','Oleaje']},
- moss:{name:'Musguito',type:'plant',icon:'🍀',evol:'Boskor',moves:['Espora','Hoja filo','Zarpazo','Corte veloz']},
- fenne:{name:'Brasecito',type:'fire',icon:'🦊',evol:'Fénixco',moves:['Chispa','Mordisco','Garra ígnea','Ráfaga']},
- fin:{name:'Aletasol',type:'water',icon:'🐟',evol:'Titanfin',moves:['Burbujas','Oleaje','Mordisco','Chorro']}
-};
-function crea(sp,lvl=5){const s=species[sp];return {sp,name:s.name,type:s.type,icon:s.icon,evol:s.evol,lvl,maxHp:22+lvl*5,hp:22+lvl*5,xp:0,moves:s.moves}}
-function newState(){return {player:{x:480,y:430,dir:'down'},team:[crea('sprig')],seed:5,potion:3,guardians:[],won:false}}
-function loadStarterCards(){const el=document.getElementById('starterCards');el.innerHTML='';[['sprig','plant','🌱','Brotil'],['ember','fire','🔥','Cendrix'],['bubble','water','💧','Gotita']].forEach(([sp,t,ic,n])=>{let d=document.createElement('div');d.className='choice';d.innerHTML=`<div class="sprite">${ic}</div><h3>${n}</h3><span class="tag ${t}">${t.toUpperCase()}</span><p><b>Atajos:</b><br>${species[sp].moves.join('<br>')}</p>`;d.onclick=()=>{state.team=[crea(sp)];document.getElementById('startPanel').classList.remove('show');menu='';toast(`Elegiste a ${n}`)};el.appendChild(d)})}
-function resize(){const dpr=window.devicePixelRatio||1;C.width=Math.max(1,Math.round(innerWidth*dpr));C.height=Math.max(1,Math.round(innerHeight*dpr));C.style.width=innerWidth+'px';C.style.height=innerHeight+'px';X.setTransform(C.width/960,0,0,C.height/600,0,0)}
-addEventListener('resize',resize);
-const maps={valley:[0,0,960,600,'#74ad55'],town:[210,330,220,150,'#c8b28a'],forest:[690,70,270,340,'#3f7d45'],cave:[80,80,150,110,'#6f665e']};
-function rect(x,y,w,h,c){X.fillStyle=c;X.fillRect(x,y,w,h)}function tile(x,y,c){rect(x,y,T,T,c);X.strokeStyle='#0002';X.strokeRect(x,y,T,T)}
-function drawWorld(){const p=state.player;X.save();X.translate(480-p.x,300-p.y);rect(p.x-1000,p.y-800,2000,1600,'#78b85b');const left=Math.floor((p.x-520)/32)*32,top=Math.floor((p.y-340)/32)*32;for(let y=top;y<p.y+340;y+=32)for(let x=left;x<p.x+520;x+=32)tile(x,y,(x/32+y/32)%2?'#82bd61':'#79b658');
- // paths
- rect(0,430,960,72,'#c9ad78');rect(450,0,75,600,'#c9ad78');rect(275,300,190,72,'#c9ad78');
- // town
- rect(220,315,240,165,'#d9c18b');rect(238,332,62,58,'#7d4b32');rect(310,332,62,58,'#7d4b32');rect(382,332,62,58,'#7d4b32');rect(250,338,38,52,'#a96d45');rect(322,338,38,52,'#a96d45');rect(394,338,38,52,'#a96d45');rect(238,322,62,12,'#efdfaa');rect(310,322,62,12,'#efdfaa');rect(382,322,62,12,'#efdfaa');
- // forest
- rect(665,55,295,350,'#3d7542');for(let y=68;y<390;y+=42)for(let x=680;x<940;x+=42){rect(x+5,y+16,18,24,'#654b31');X.fillStyle=(x+y)%3?'#28733d':'#398649';X.beginPath();X.moveTo(x+14,y);X.lineTo(x,y+32);X.lineTo(x+28,y+32);X.fill()}
- // cave
- rect(58,72,170,120,'#665f58');rect(88,92,110,100,'#2c2932');X.fillStyle='#aaa19a';for(let i=0;i<6;i++)rect(70+i*24,72+(i%2)*8,20,30,'#aaa19a');rect(112,128,64,64,'#191a27');
- // lake
- rect(720,470,240,130,'#4a96b0');for(let x=745;x<950;x+=38)rect(x,510+(x%3)*12,18,5,'#bfe4df');
- // signs / guardians markers
- sign(480,380,'VILLAGE');sign(610,170,'FOREST');sign(130,210,'CAVE');
- drawGuardian(150,185,'🗿',state.guardians.includes('Cavernario'));
- drawGuardian(815,118,'🌲',state.guardians.includes('Bosque'));
- drawGuardian(800,510,'🐉',state.guardians.includes('Laguna'));
- drawPlayer();X.restore()}
-function sign(x,y,text){rect(x-32,y-10,64,22,'#edc56c');X.fillStyle='#17243b';X.font='bold 11px sans-serif';X.textAlign='center';X.fillText(text,x,y+5)}
-function drawGuardian(x,y,icon,dead){if(dead)return;X.font='42px sans-serif';X.textAlign='center';X.fillText(icon,x,y)}
-function drawPlayer(){const p=state.player;X.fillStyle='#17243b';X.fillRect(p.x-12,p.y-18,24,36);X.fillStyle='#d9a276';X.fillRect(p.x-8,p.y-29,16,16);X.fillStyle='#e9c94f';X.fillRect(p.x-10,p.y-34,20,8);X.fillStyle='#276c78';X.fillRect(p.x-10,p.y+10,8,16);X.fillRect(p.x+2,p.y+10,8,16)}
-function collides(x,y){if(x<18||x>942||y<18||y>582)return true; // village buildings
- if(x>220&&x<460&&y>315&&y<480)return true; // cave opening blocks only walls
- if(x>58&&x<228&&y>72&&y<192&&!(x>112&&x<176&&y>128&&y<192))return true;return false}
-let steps=0;function update(dt){if(!state||menu||battle||dialog)return;const p=state.player,spd=dt*0.15;let dx=0,dy=0;if(keys.ArrowLeft||keys.KeyA||keys.left)dx--;if(keys.ArrowRight||keys.KeyD||keys.right)dx++;if(keys.ArrowUp||keys.KeyW||keys.up)dy--;if(keys.ArrowDown||keys.KeyS||keys.down)dy++;if(dx||dy){if(dx<0)p.dir='left';if(dx>0)p.dir='right';if(dy<0)p.dir='up';if(dy>0)p.dir='down';let nx=p.x+dx*spd,ny=p.y+dy*spd;if(!collides(nx,p.y))p.x=nx;if(!collides(p.x,ny))p.y=ny;steps++;if(steps%420===0&&Math.random()<.45)wildEncounter()}}
-function showError(error){const box=document.getElementById('errorDisplay');box.style.display='block';box.textContent=`Error del juego: ${error?.stack||error?.message||error}`}
-addEventListener('error',e=>showError(e.error||e.message));addEventListener('unhandledrejection',e=>showError(e.reason));
-function loop(t){if(!last)last=t;let dt=Math.min(25,t-last);last=t;try{resizeDraw();update(dt);if(!battle)drawWorld()}catch(error){showError(error)}requestAnimationFrame(loop)}
-function resizeDraw(){X.setTransform(C.width/960,0,0,C.height/600,0,0)}
-addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventEvent; if(e.code==='KeyE'||e.code==='Space')act()});addEventListener('keyup',e=>keys[e.code]=false);
-document.querySelectorAll('[data-dir]').forEach(b=>{const c=b.dataset.dir;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[c]=true});b.addEventListener('pointerup',()=>keys[c]=false);b.addEventListener('pointercancel',()=>keys[c]=false)});
-function toast(s){let t=document.getElementById('toast');t.textContent=s;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)}
-function near(x,y,r=55){const p=state.player;return Math.hypot(p.x-x,p.y-y)<r}
-function act(){if(dialog||battle)return;const p=state.player;if(near(150,185,75))guardBattle('Cavernario',['cave','plant']);else if(near(815,118,75))guardBattle('Bosque',['forest','plant']);else if(near(800,510,75))guardBattle('Laguna',['lake','water']);else if(p.x>210&&p.x<460&&p.y>315&&p.y<490)toast('Tienda de semillas: +1 semilla mágica');}
-function guardBattle(name,zone){if(state.guardians.includes(name))return toast(`${name} ya fue vencido`);startBattle(name==='Cavernario'?'moss':name==='Bosque'?'fenne':'fin',true,name,zone)}
-function wildEncounter(){let pool=[ 'moss','fenne','fin'];startBattle(pool[Math.floor(Math.random()*pool.length)],false)}
-const advantage={plant:{fire:-.25,water:1},fire:{plant:1,water:-.25},water:{fire:1,plant:-.25},normal:{}};
-function mult(a,d){let v=advantage[a]?.[d];return v===undefined?1:v}
-function startBattle(sp,isGuard=false,guardName='',zone=[]){const wild=crea(sp,Math.max(3,5+state.guardians.length*2));battle={wild,isGuard,guardName,player:state.team[0],guarded:false,turn:true,capture:false};document.getElementById('battle').classList.add('show');document.getElementById('enemyMon').textContent=wild.icon;document.getElementById('playerMon').textContent=battle.player.icon;document.getElementById('battleLog').textContent=`¡Aparece ${wild.name}!`;renderBattle()}
-function renderBattle(){if(!battle)return;const p=battle.player,w=battle.wild;document.getElementById('playerBar').innerHTML=`${p.name} Nv.${p.lvl}<div class="hp"><div style="width:${p.hp/p.maxHp*100}%"></div></div>${p.hp}/${p.maxHp}`;document.getElementById('enemyBar').innerHTML=`${w.name} Nv.${w.lvl}<div class="hp"><div style="width:${w.hp/w.maxHp*100}%"></div></div>${w.hp}/${w.maxHp}`;let grid=document.getElementById('moveGrid');grid.innerHTML='';p.moves.forEach((m,i)=>{let b=document.createElement('button');b.className='battlemove';b.innerHTML=`${m}<br><small>${i===0?'x1.2':i===1?'x1.0':i===2?'x.8':'x1.1'}</small>`;b.onclick=()=>playerMove(i);grid.appendChild(b)});let cap=document.createElement('button');cap.className='battlemove';cap.textContent='Semilla mágica 🌱';cap.onclick=capture;grid.appendChild(cap);let pot=document.createElement('button');pot.className='battlemove';pot.textContent=`Poción (${state.potion}) ×` ;pot.onclick=()=>usePotion();grid.appendChild(pot)}
-function playerMove(i){if(!battle||!battle.turn)return;battle.turn=false;let p=battle.player,w=battle.wild;let power=[12,10,7,11][i],d=mult(p.type,w.type),damage=Math.max(1,Math.round(power*d*(.8+p.lvl*.04)));w.hp=Math.max(0,w.hp-damage);document.getElementById('enemyMon').classList.add('damage');setTimeout(()=>document.getElementById('enemyMon').classList.remove('damage'),350);document.getElementById('battleLog').textContent=`${p.name} usó ${p.moves[i]}: ${damage} daño${d>1?' · Súper efectivo':d<1?' · Poco efectivo':''}`;renderBattle();setTimeout(checkEnemy,900)}
-function checkEnemy(){if(!battle)return;if(battle.wild.hp<=0){winBattle();return}enemyMove()}
-function enemyMove(){let w=battle.wild,p=battle.player,damage=Math.max(2,Math.round((6+w.lvl*1.2)*(.8+Math.random()*.4)));p.hp=Math.max(0,p.hp-damage);document.getElementById('playerMon').classList.add('damage');setTimeout(()=>document.getElementById('playerMon').classList.remove('damage'),350);document.getElementById('battleLog').textContent=`${w.name} contraataca: ${damage} daño`;renderBattle();if(p.hp<=0){setTimeout(loseBattle,800)}else battle.turn=true;setTimeout(()=>{if(battle)battle.turn=true},20)}
-function usePotion(){if(!battle||state.potion<=0||battle.player.hp>=battle.player.maxHp)return toast('No hay pociones disponibles');state.potion--;battle.player.hp=Math.min(battle.player.maxHp,battle.player.hp+20);renderBattle();battle.turn=false;setTimeout(enemyMove,500)}
-function capture(){if(!battle||battle.isGuard)return toast('Los guardianes no pueden ser capturados');if(state.seed<=0)return toast('Sin semillas mágicas');state.seed--;let chance=.35+(battle.wild.maxHp-battle.wild.hp)/battle.wild.maxHp*.55;if(Math.random()<chance){if(state.team.length<4){state.team.push({...battle.wild,hp:battle.wild.maxHp});toast(`${battle.wild.name} se unió a tu equipo`)}else toast('Equipo lleno: la criatura fue liberada');endBattle()}else{document.getElementById('battleLog').textContent='La semilla se rompió...';battle.turn=false;setTimeout(enemyMove,700)}}
-function winBattle(){let w=battle.wild,p=battle.player;p.xp+=20+w.lvl*3;document.getElementById('battleLog').textContent=`¡Victoria! ${p.name} ganó experiencia`;renderBattle();if(p.xp>=35&&p.lvl<10){p.lvl++;p.xp=0;p.maxHp+=12;p.hp=p.maxHp;p.name=p.evol;p.icon=p.sp==='sprig'?'🌳':p.sp==='ember'?'🦁':p.sp==='bubble'?'🐳':p.icon;document.getElementById('battleLog').textContent=`¡${p.name} evolucionó!`;document.getElementById('playerMon').textContent=p.icon}if(battle.isGuard){state.guardians.push(battle.guardName);toast(`Guardián ${battle.guardName} vencido`);if(state.guardians.length===3){state.won=true;setTimeout(()=>alert('¡Completaste la aventura y venciste a los tres guardianes!'),300)}}setTimeout(endBattle,1800)}
-function loseBattle(){battle.player.hp=battle.player.maxHp;battle.player.xp=Math.max(0,battle.player.xp-5);toast('Tu criatura se debilitó; regresas al pueblo');state.player.x=480;state.player.y=430;endBattle()}
-function endBattle(){document.getElementById('battle').classList.remove('show');battle=null}
-function openBag(){renderItems();document.getElementById('bagPanel').classList.add('show');menu='bag'}
-function renderItems(){document.getElementById('items').innerHTML=`<div class="item"><span class="item-icon">🌱</span><div><b>Semillas mágicas</b><br>Capturan criaturas salvajes</div><b>${state.seed}</b></div><div class="item"><span class="item-icon">🧪</span><div><b>Pociones</b><br>Recuperan 20 PS</div><b>${state.potion}</b></div>`}
-function openTeam(){let el=document.getElementById('teamList');el.innerHTML='';state.team.forEach(c=>{let d=document.createElement('div');d.className='teamcrea';d.innerHTML=`<div class="face">${c.icon}</div><b>${c.name}</b><br><span class="tag ${c.type}">${c.type}</span><br>Nv.${c.lvl} · ${c.hp}/${c.maxHp} PS<br>EXP ${c.xp}/35`;el.appendChild(d)});document.getElementById('teamPanel').classList.add('show');menu='team'}
-document.getElementById('bagBtn').onclick=openBag;document.getElementById('teamBtn').onclick=openTeam;document.getElementById('actionBtn').onclick=act;
-document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{document.getElementById(b.dataset.close).classList.remove('show');menu=''});
-document.getElementById('saveBtn').onclick=()=>{document.getElementById('savePanel').classList.add('show');menu='save'};
-document.getElementById('saveNow').onclick=()=>{localStorage.setItem('valleEtheria',JSON.stringify(state));document.getElementById('saveText').textContent='¡Partida guardada!'};document.getElementById('loadNow').onclick=()=>{let s=localStorage.getItem('valleEtheria');if(s){state=JSON.parse(s);document.getElementById('savePanel').classList.remove('show');menu='';toast('Partida cargada')}else document.getElementById('saveText').textContent='No hay partida guardada'};
-state=newState();loadStarterCards();resize();requestAnimationFrame(loop);
-</script>
+<div id="hud" class="hud hidden">
+  <div class="hudLeft">
+    <div class="locChip">
+      <span id="locName">Aldea Lumen</span>
+      <small id="locGoal">Guardianes 0/3 · 20 monedas</small>
+    </div>
+    <div class="activeChip" id="activeChip">
+      <canvas id="miniActive" width="32" height="32"></canvas>
+      <div class="activeInfo">
+        <b id="miniName">Brotil</b>
+        <small id="miniInfo">Nv. 5 · 64/64 PS</small>
+        <div class="miniHp"><i id="miniHp"></i></div>
+      </div>
+    </div>
+  </div>
+  <div class="hudRight">
+    <button class="hudBtn" id="teamBtn" title="Equipo (T)" aria-label="Equipo"><span class="ico">♟</span><span class="lbl">Equipo</span></button>
+    <button class="hudBtn" id="bagBtn" title="Mochila (B)" aria-label="Mochila"><span class="ico">▣</span><span class="lbl">Mochila</span></button>
+    <button class="hudBtn" id="menuBtn" title="Menú (Esc)" aria-label="Menú"><span class="ico">☰</span><span class="lbl">Menú</span></button>
+  </div>
+</div>
+
+<div id="prompt" class="prompt hidden"></div>
+<div id="hintBar" class="hintBar">Muévete con <b>WASD</b> o <b>flechas</b> · Interactúa con <b>E</b> o <b>Espacio</b></div>
+
+<div id="dpad" class="dpad" aria-label="Controles de movimiento">
+  <button type="button" class="dUp" data-dir="up" aria-label="Arriba">▲</button>
+  <button type="button" class="dLeft" data-dir="left" aria-label="Izquierda">◀</button>
+  <button type="button" class="dRight" data-dir="right" aria-label="Derecha">▶</button>
+  <button type="button" class="dDown" data-dir="down" aria-label="Abajo">▼</button>
+</div>
+<button type="button" id="actionBtn" class="actionBtn" aria-label="Interactuar">A</button>
+
+<div id="titleOverlay" class="overlay titleOverlay">
+  <div class="titleWrap">
+    <div class="logo">
+      <small>UN RPG DE CRIATURAS</small>
+      <h1>Valle Etheria</h1>
+      <p>Explora el valle, captura criaturas y vence a los tres guardianes.</p>
+    </div>
+    <h2 class="starterTitle">Elige a tu compañero</h2>
+    <div id="starterCards" class="starterCards"></div>
+    <div class="titleActions">
+      <button id="confirmStarter" class="btn primary" disabled>Comenzar aventura</button>
+      <button id="continueBtn" class="btn secondary hidden">Continuar partida</button>
+    </div>
+    <div class="typeChart">Planta vence a Agua <span>·</span> Agua vence a Fuego <span>·</span> Fuego vence a Planta</div>
+  </div>
+</div>
+
+<div id="modal" class="overlay modal hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modalBox" id="modalBox">
+    <button id="modalClose" class="modalClose" aria-label="Cerrar">×</button>
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<div id="battle" class="battle hidden" aria-label="Combate">
+  <div id="battleStage" class="battleStage">
+    <canvas id="battleCanvas"></canvas>
+    <div class="bmonBar enemyBar">
+      <div class="bmonTop"><b id="enemyName">—</b><span id="enemyLvl">Nv. 5</span></div>
+      <div class="hpTrack" id="enemyHpTrack"><i id="enemyHp"></i></div>
+      <div class="bmonFoot"><small id="enemyHpText">0/0 PS</small><div id="enemyType" class="bmonTypes"></div></div>
+    </div>
+    <div class="bmonBar playerBar">
+      <div class="bmonTop"><b id="playerName">—</b><span id="playerLvl">Nv. 5</span></div>
+      <div class="hpTrack" id="playerHpTrack"><i id="playerHp"></i></div>
+      <div class="bmonFoot"><small id="playerHpText">0/0 PS</small><div id="playerType" class="bmonTypes"></div></div>
+    </div>
+    <div id="battleResult" class="battleResult hidden"></div>
+  </div>
+  <div class="battleUi">
+    <div id="battleLog" class="battleLog"></div>
+    <div id="battleMain" class="battleMain">
+      <div id="attackGrid" class="attackGrid"></div>
+      <div class="battleActions">
+        <button id="seedBtn" class="utilBtn" type="button"><span>Semilla</span><b id="seedCount">4</b></button>
+        <button id="potionBtn" class="utilBtn" type="button"><span>Poción</span><b id="potionCount">3</b></button>
+        <button id="switchBtn" class="utilBtn" type="button"><span>Equipo</span></button>
+        <button id="fleeBtn" class="utilBtn" type="button"><span>Huir</span></button>
+      </div>
+    </div>
+    <div id="battleSub" class="battleSub hidden"></div>
+  </div>
+</div>
+
+<div id="endingOverlay" class="overlay endingOverlay hidden">
+  <div class="endingCard">
+    <small>FINAL DE LA AVENTURA</small>
+    <h2>¡El valle está a salvo!</h2>
+    <div id="endingText"></div>
+    <div class="endingActions">
+      <button id="keepPlayingBtn" class="btn primary" type="button">Seguir explorando</button>
+      <button id="endingTitleBtn" class="btn secondary" type="button">Volver al título</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="game.js"></script>
 </body>
 </html>
