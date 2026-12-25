@@ -36,7 +36,7 @@ const species={
 function crea(sp,lvl=5){const s=species[sp];return {sp,name:s.name,type:s.type,icon:s.icon,evol:s.evol,lvl,maxHp:22+lvl*5,hp:22+lvl*5,xp:0,moves:s.moves}}
 function newState(){return {player:{x:480,y:430,dir:'down'},team:[crea('sprig')],seed:5,potion:3,guardians:[],won:false}}
 function loadStarterCards(){const el=document.getElementById('starterCards');el.innerHTML='';[['sprig','plant','🌱','Brotil'],['ember','fire','🔥','Cendrix'],['bubble','water','💧','Gotita']].forEach(([sp,t,ic,n])=>{let d=document.createElement('div');d.className='choice';d.innerHTML=`<div class="sprite">${ic}</div><h3>${n}</h3><span class="tag ${t}">${t.toUpperCase()}</span><p><b>Atajos:</b><br>${species[sp].moves.join('<br>')}</p>`;d.onclick=()=>{state.team=[crea(sp)];document.getElementById('startPanel').classList.remove('show');menu='';toast(`Elegiste a ${n}`)};el.appendChild(d)})}
-function resize(){C.width=innerWidth*C.devicePixelRatio;C.height=innerHeight*C.devicePixelRatio;C.style.width=innerWidth+'px';C.style.height=innerHeight+'px';X.setTransform(C.width/960,0,0,C.height/600,0,0)}
+function resize(){const dpr=window.devicePixelRatio||1;C.width=Math.max(1,Math.round(innerWidth*dpr));C.height=Math.max(1,Math.round(innerHeight*dpr));C.style.width=innerWidth+'px';C.style.height=innerHeight+'px';X.setTransform(C.width/960,0,0,C.height/600,0,0)}
 addEventListener('resize',resize);
 const maps={valley:[0,0,960,600,'#74ad55'],town:[210,330,220,150,'#c8b28a'],forest:[690,70,270,340,'#3f7d45'],cave:[80,80,150,110,'#6f665e']};
 function rect(x,y,w,h,c){X.fillStyle=c;X.fillRect(x,y,w,h)}function tile(x,y,c){rect(x,y,T,T,c);X.strokeStyle='#0002';X.strokeRect(x,y,T,T)}
