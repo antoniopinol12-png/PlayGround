@@ -11,6 +11,7 @@
 </head>
 <body>
 <canvas id="game"></canvas>
+<div id="errorDisplay" role="alert" style="display:none;position:absolute;z-index:100;left:12px;right:12px;bottom:12px;max-height:30vh;overflow:auto;background:#651f28;color:#fff;border:3px solid #ffc8a0;border-radius:8px;padding:10px;font:13px monospace;white-space:pre-wrap"></div>
 <div class="hud"><div class="topbar"><div class="brand"><small>AVENTURA 2D</small>VALLE ETHERIA</div><div class="hudbuttons"><button class="circle" id="teamBtn" title="Equipo">♟</button><button class="circle" id="bagBtn" title="Inventario">◈</button><button class="circle" id="saveBtn" title="Guardar">▣</button></div></div></div>
 <div class="toast" id="toast"></div>
 <div class="dpad"><button class="up" data-dir="up">▲</button><button class="left" data-dir="left">◀</button><button class="right" data-dir="right">▶</button><button class="down" data-dir="down">▼</button></div><button class="actionpad" id="actionBtn">A</button>
@@ -39,7 +40,7 @@ function resize(){C.width=innerWidth*C.devicePixelRatio;C.height=innerHeight*C.d
 addEventListener('resize',resize);
 const maps={valley:[0,0,960,600,'#74ad55'],town:[210,330,220,150,'#c8b28a'],forest:[690,70,270,340,'#3f7d45'],cave:[80,80,150,110,'#6f665e']};
 function rect(x,y,w,h,c){X.fillStyle=c;X.fillRect(x,y,w,h)}function tile(x,y,c){rect(x,y,T,T,c);X.strokeStyle='#0002';X.strokeRect(x,y,T,T)}
-function drawWorld(){rect(0,0,960,600,'#78b85b');for(let y=0;y<600;y+=32)for(let x=0;x<960;x+=32)tile(x,y,(x/32+y/32)%2?'#82bd61':'#79b658');
+function drawWorld(){const p=state.player;X.save();X.translate(480-p.x,300-p.y);rect(p.x-1000,p.y-800,2000,1600,'#78b85b');const left=Math.floor((p.x-520)/32)*32,top=Math.floor((p.y-340)/32)*32;for(let y=top;y<p.y+340;y+=32)for(let x=left;x<p.x+520;x+=32)tile(x,y,(x/32+y/32)%2?'#82bd61':'#79b658');
  // paths
  rect(0,430,960,72,'#c9ad78');rect(450,0,75,600,'#c9ad78');rect(275,300,190,72,'#c9ad78');
  // town
@@ -55,7 +56,7 @@ function drawWorld(){rect(0,0,960,600,'#78b85b');for(let y=0;y<600;y+=32)for(let
  drawGuardian(150,185,'🗿',state.guardians.includes('Cavernario'));
  drawGuardian(815,118,'🌲',state.guardians.includes('Bosque'));
  drawGuardian(800,510,'🐉',state.guardians.includes('Laguna'));
- drawPlayer()}
+ drawPlayer();X.restore()}
 function sign(x,y,text){rect(x-32,y-10,64,22,'#edc56c');X.fillStyle='#17243b';X.font='bold 11px sans-serif';X.textAlign='center';X.fillText(text,x,y+5)}
 function drawGuardian(x,y,icon,dead){if(dead)return;X.font='42px sans-serif';X.textAlign='center';X.fillText(icon,x,y)}
 function drawPlayer(){const p=state.player;X.fillStyle='#17243b';X.fillRect(p.x-12,p.y-18,24,36);X.fillStyle='#d9a276';X.fillRect(p.x-8,p.y-29,16,16);X.fillStyle='#e9c94f';X.fillRect(p.x-10,p.y-34,20,8);X.fillStyle='#276c78';X.fillRect(p.x-10,p.y+10,8,16);X.fillRect(p.x+2,p.y+10,8,16)}
@@ -63,7 +64,9 @@ function collides(x,y){if(x<18||x>942||y<18||y>582)return true; // village build
  if(x>220&&x<460&&y>315&&y<480)return true; // cave opening blocks only walls
  if(x>58&&x<228&&y>72&&y<192&&!(x>112&&x<176&&y>128&&y<192))return true;return false}
 let steps=0;function update(dt){if(!state||menu||battle||dialog)return;const p=state.player,spd=dt*0.15;let dx=0,dy=0;if(keys.ArrowLeft||keys.KeyA||keys.left)dx--;if(keys.ArrowRight||keys.KeyD||keys.right)dx++;if(keys.ArrowUp||keys.KeyW||keys.up)dy--;if(keys.ArrowDown||keys.KeyS||keys.down)dy++;if(dx||dy){if(dx<0)p.dir='left';if(dx>0)p.dir='right';if(dy<0)p.dir='up';if(dy>0)p.dir='down';let nx=p.x+dx*spd,ny=p.y+dy*spd;if(!collides(nx,p.y))p.x=nx;if(!collides(p.x,ny))p.y=ny;steps++;if(steps%420===0&&Math.random()<.45)wildEncounter()}}
-function loop(t){if(!last)last=t;let dt=Math.min(25,t-last);last=t;resizeDraw();update(dt);if(!battle)drawWorld();requestAnimationFrame(loop)}
+function showError(error){const box=document.getElementById('errorDisplay');box.style.display='block';box.textContent=`Error del juego: ${error?.stack||error?.message||error}`}
+addEventListener('error',e=>showError(e.error||e.message));addEventListener('unhandledrejection',e=>showError(e.reason));
+function loop(t){if(!last)last=t;let dt=Math.min(25,t-last);last=t;try{resizeDraw();update(dt);if(!battle)drawWorld()}catch(error){showError(error)}requestAnimationFrame(loop)}
 function resizeDraw(){X.setTransform(C.width/960,0,0,C.height/600,0,0)}
 addEventListener('keydown',e=>{keys[e.code]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventEvent; if(e.code==='KeyE'||e.code==='Space')act()});addEventListener('keyup',e=>keys[e.code]=false);
 document.querySelectorAll('[data-dir]').forEach(b=>{const c=b.dataset.dir;b.addEventListener('pointerdown',e=>{e.preventDefault();keys[c]=true});b.addEventListener('pointerup',()=>keys[c]=false);b.addEventListener('pointercancel',()=>keys[c]=false)});
