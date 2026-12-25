@@ -1,48 +1,149 @@
 import * as THREE from 'three';
 
-// 5x5 hidden pixel-art pictures. Row 0 is the far side of the frame.
-export const PICTURES = [
+// 50-tile hidden pixel-art pictures. Landscape panels use a 10x5 picture,
+// portrait panels use a tall 5x10 composition. Row 0 is the far side/top.
+const PICTURE_DEFS = [
   {
     name: 'Estrella',
-    pixels: [
-      '#8fd4ff', '#3d9df6', '#ffc300', '#3d9df6', '#8fd4ff',
-      '#3d9df6', '#ffc300', '#ffe14d', '#ffc300', '#3d9df6',
-      '#ffc300', '#ffe14d', '#fff6b0', '#ffe14d', '#ffc300',
-      '#3d9df6', '#ffc300', '#ffe14d', '#ffc300', '#3d9df6',
-      '#3d9df6', '#ffb000', '#3d9df6', '#ffb000', '#3d9df6',
+    palette: { a: '#2f6fd6', b: '#173a7a', y: '#ffd43b', o: '#ffb000', w: '#fff6b0' },
+    wide: [
+      'bbaoyyoabb',
+      'bayywwyyab',
+      'ooyywwyyoo',
+      'bayywwyyab',
+      'baaoyyoaab',
+    ],
+    tall: [
+      'aayaa',
+      'aayaa',
+      'aywya',
+      'oywyo',
+      'yywyy',
+      'yywyy',
+      'oywyo',
+      'aywya',
+      'aayaa',
+      'aayaa',
     ],
   },
   {
     name: 'Corazón',
-    pixels: [
-      '#ffd9e8', '#ff4f7b', '#ffd9e8', '#ff4f7b', '#ffd9e8',
-      '#ff4f7b', '#ffb3c9', '#ff4f7b', '#ff4f7b', '#ff4f7b',
-      '#ffd9e8', '#ff4f7b', '#ff4f7b', '#ff4f7b', '#ffd9e8',
-      '#ffd9e8', '#ffd9e8', '#f02a60', '#ffd9e8', '#ffd9e8',
-      '#ffd9e8', '#ffd9e8', '#d81b60', '#ffd9e8', '#ffd9e8',
+    palette: { p: '#ffd9e8', r: '#ff4f7b', d: '#d81b60', l: '#ffb3c9' },
+    wide: [
+      'prrrpprrrp',
+      'prlrrrrrrp',
+      'pprrrrrrpp',
+      'ppprrrrppp',
+      'ppppddpppp',
+    ],
+    tall: [
+      'rrprr',
+      'rlrrr',
+      'rrrrr',
+      'rrrrr',
+      'rrrrr',
+      'rrrrr',
+      'prrrp',
+      'pprpp',
+      'ppdpp',
+      'ppppp',
     ],
   },
   {
     name: 'Cohete',
-    pixels: [
-      '#252b6b', '#ffe066', '#f8fbff', '#252b6b', '#ffe066',
-      '#252b6b', '#f8fbff', '#43d6ff', '#f8fbff', '#252b6b',
-      '#ff5964', '#f8fbff', '#f8fbff', '#f8fbff', '#ff5964',
-      '#252b6b', '#ff5964', '#f8fbff', '#ff5964', '#252b6b',
-      '#252b6b', '#ff9f1c', '#ffe066', '#ff9f1c', '#252b6b',
+    palette: {
+      a: '#252b6b',
+      b: '#3b48a8',
+      w: '#f8fbff',
+      c: '#43d6ff',
+      r: '#ff5964',
+      o: '#ffb000',
+      y: '#ffe066',
+    },
+    wide: [
+      'aabaaaaaba',
+      'aaarwwwwra',
+      'oyrwwccwwr',
+      'aaarwwwwra',
+      'aabaaaaaba',
+    ],
+    tall: [
+      'aaraa',
+      'arrra',
+      'awcwa',
+      'awcwa',
+      'rwwwr',
+      'rwwwr',
+      'rwwwr',
+      'arrra',
+      'ayoya',
+      'aayaa',
     ],
   },
   {
     name: 'Corona',
-    pixels: [
-      '#ffd60a', '#3a2a9e', '#ffd60a', '#3a2a9e', '#ffd60a',
-      '#ffe978', '#ffd60a', '#ffe978', '#ffd60a', '#ffe978',
-      '#ffd60a', '#ff4d6d', '#ffd60a', '#4dd8ff', '#ffd60a',
-      '#ff9f1c', '#ffd60a', '#ffd60a', '#ffd60a', '#ff9f1c',
-      '#3a2a9e', '#ffb703', '#ffd60a', '#ffb703', '#3a2a9e',
+    palette: {
+      a: '#3a2a9e',
+      g: '#ffd60a',
+      y: '#ffe978',
+      o: '#ff9f1c',
+      r: '#ff4d6d',
+      c: '#4dd8ff',
+    },
+    wide: [
+      'agaaggaaga',
+      'gryyccyyrg',
+      'gggggggggg',
+      'oggggggggo',
+      'oyyyyyyyyo',
+    ],
+    tall: [
+      'aaaaa',
+      'gagag',
+      'ggggg',
+      'grcrg',
+      'gyyyg',
+      'gyyyg',
+      'ggggg',
+      'oyyyo',
+      'aaaaa',
+      'aaaaa',
     ],
   },
 ];
+
+function decodePicture(def) {
+  const decode = (rows, width, height) => {
+    if (rows.length !== height) {
+      throw new Error(`Picture "${def.name}" expected ${height} rows, got ${rows.length}`);
+    }
+    const pixels = [];
+    for (let r = 0; r < height; r++) {
+      const row = rows[r];
+      if (row.length !== width) {
+        throw new Error(`Picture "${def.name}" row ${r} expected ${width} columns, got ${row.length}`);
+      }
+      for (const ch of row) {
+        const color = def.palette[ch];
+        if (!color) throw new Error(`Picture "${def.name}" has unknown colour key "${ch}"`);
+        pixels.push(color);
+      }
+    }
+    return pixels;
+  };
+  return {
+    name: def.name,
+    wide: decode(def.wide, 10, 5),
+    tall: decode(def.tall, 5, 10),
+  };
+}
+
+export const PICTURES = PICTURE_DEFS.map(decodePicture);
+
+export function getPicturePixels(pictureIndex, cols, rows) {
+  const picture = PICTURES[pictureIndex % PICTURES.length];
+  return cols >= rows ? picture.wide : picture.tall;
+}
 
 export const COVER_THEMES = [
   { base: '#12a8c7', dark: '#0a7c98', light: '#8ceaf5', question: '#fff2a8', stroke: '#0c2a5e' },
@@ -144,56 +245,52 @@ export function makeCoverTexture(arenaIndex) {
   return setupTexture(canvas);
 }
 
-export function makeTileTextures(pictureIndex) {
-  const picture = PICTURES[pictureIndex % PICTURES.length];
-  const textures = [];
-  const size = 128;
-  for (let i = 0; i < 25; i++) {
-    const canvas = document.createElement('canvas');
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext('2d');
-    const color = picture.pixels[i];
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, size, size);
+/**
+ * A single neutral, shaded ceramic tile shared by all 50 hidden tiles. The
+ * actual picture colour is applied per instance (InstancedMesh.setColorAt),
+ * so there is one tiny texture instead of fifty separate canvases.
+ */
+export function makeTileTexture() {
+  const size = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, size, size);
 
-    // Slight printed-tile shading; enough to read as a ceramic tile but keeps
-    // the pixel art colours crisp.
-    const grad = ctx.createLinearGradient(0, 0, size, size);
-    grad.addColorStop(0, 'rgba(255,255,255,0.2)');
-    grad.addColorStop(0.4, 'rgba(255,255,255,0.02)');
-    grad.addColorStop(1, 'rgba(12,10,60,0.14)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, size, size);
+  // Printed-tile shading; multiplies with each tile's picture colour.
+  const grad = ctx.createLinearGradient(0, 0, size, size);
+  grad.addColorStop(0, 'rgba(255,255,255,0.35)');
+  grad.addColorStop(0.42, 'rgba(255,255,255,0)');
+  grad.addColorStop(1, 'rgba(16,14,66,0.2)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
 
-    ctx.fillStyle = 'rgba(255,255,255,0.28)';
-    ctx.fillRect(0, 0, size, 5);
-    ctx.fillRect(0, 0, 5, size);
-    ctx.fillStyle = 'rgba(8,8,50,0.16)';
-    ctx.fillRect(0, size - 5, size, 5);
-    ctx.fillRect(size - 5, 0, 5, size);
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.fillRect(0, 0, size, 5);
+  ctx.fillRect(0, 0, 5, size);
+  ctx.fillStyle = 'rgba(8,8,50,0.2)';
+  ctx.fillRect(0, size - 5, size, 5);
+  ctx.fillRect(size - 5, 0, 5, size);
 
-    // Decorative motif per picture family adds a hand-made toy feel.
-    ctx.globalAlpha = 0.13;
-    ctx.fillStyle = '#ffffff';
-    if (pictureIndex % 2 === 0) {
-      ctx.beginPath();
-      ctx.arc(size - 24, 24, 8, 0, Math.PI * 2);
-      ctx.fill();
-    } else {
-      ctx.beginPath();
-      ctx.moveTo(size - 30, 14);
-      ctx.lineTo(size - 14, 30);
-      ctx.lineTo(size - 30, 46);
-      ctx.lineTo(size - 46, 30);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
+  // Hand-made toy motif, subtle enough to keep the pixel art readable.
+  ctx.globalAlpha = 0.2;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(size - 23, 23, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.globalAlpha = 0.14;
+  ctx.beginPath();
+  ctx.moveTo(22, size - 13);
+  ctx.lineTo(31, size - 22);
+  ctx.lineTo(40, size - 13);
+  ctx.lineTo(31, size - 4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalAlpha = 1;
 
-    textures.push(setupTexture(canvas));
-  }
-  return textures;
+  return setupTexture(canvas);
 }
 
 export function drawStar(ctx, cx, cy, outer, inner, points = 5, rotation = -Math.PI / 2) {

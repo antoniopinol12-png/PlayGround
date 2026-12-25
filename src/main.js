@@ -8,7 +8,8 @@ import {
   DIFFICULTIES,
   GAME_TIME,
   COUNTDOWN_TIME,
-  GRID,
+  TILES_COUNT,
+  shapeForViewport,
 } from './simulation.js';
 import { ArenaView, ARENA_Y } from './arenaScene.js';
 import { CHARACTERS, CHARACTER_BY_ID, avatarSvg } from './characters.js';
@@ -17,7 +18,9 @@ import { SoundEngine } from './audio.js';
 // Visual layout: player 0 is always the human. On screen the four cells are
 // CPU1 (top-left), CPU2 (top-right), human (bottom-left), CPU3 (bottom-right).
 const CELL_ORDER = [1, 2, 0, 3];
-const TOTAL_TILES = GRID * GRID;
+const TOTAL_TILES = TILES_COUNT;
+const MAX_COMBO = 9;
+const FINISH_CELEBRATION = 1.55;
 
 const DIFF_DESCRIPTIONS = {
   easy: 'CPU despistada: pasea sin rumbo, se para a mirar las nubes y casi nunca salta.',
@@ -45,17 +48,20 @@ function safeSet(key, value) {
   }
 }
 
-function makeSims(difficulty) {
-  return [0, 1, 2, 3].map((i) => createArena(i, difficulty, i === 0));
+function makeSims(difficulty, shape = state.shape) {
+  return [0, 1, 2, 3].map((i) => createArena(i, difficulty, i === 0, shape));
 }
 
 const state = {
   phase: 'menu',
   selectedChar: CHARACTER_BY_ID[safeGet('marcos-locos-char', 'toby')] ? safeGet('marcos-locos-char', 'toby') : 'toby',
   difficulty: DIFFICULTIES[safeGet('marcos-locos-diff', 'medium')] ? safeGet('marcos-locos-diff', 'medium') : 'medium',
+  shape: shapeForViewport(window.innerWidth, window.innerHeight),
   assignments: ['toby', 'lumi', 'blu', 'nori'],
   assignedKey: '',
   sims: [],
+  combos: [0, 0, 0, 0],
+  lastRevealAt: [-99, -99, -99, -99],
   timeLeft: GAME_TIME,
   countdown: COUNTDOWN_TIME,
   lastCount: null,
@@ -63,6 +69,8 @@ const state = {
   clock: 0,
   startDelay: 0,
   result: null,
+  pendingResult: null,
+  finishTimer: 0,
   focusTimer: 0,
 };
 
@@ -72,6 +80,7 @@ let renderer;
 let scene;
 const cameras = [];
 const views = [];
+let camFits = [];
 let hudCells = [];
 let cellRects = [];
 let countdownEl;
@@ -184,6 +193,8 @@ function buildHud() {
         <div class="counter" aria-label="Casillas destapadas"><span class="counter-num">0</span><span class="counter-slash">/${TOTAL_TILES}</span></div>
       </div>
       <div class="cell-stun">¡ATURDIDO!</div>
+      <div class="cell-combo" aria-hidden="true"><span>COMBO</span><b>×2</b></div>
+      <div class="cell-clean" aria-hidden="true"><span class="clean-star">★</span><span>¡PANEL LIMPIO!</span><span class="clean-star">★</span></div>
       ${
         p === 0
           ? `<div class="touch-controls">
@@ -204,6 +215,9 @@ function buildHud() {
       counter: $('.counter', cell),
       counterNum: $('.counter-num', cell),
       stun: $('.cell-stun', cell),
+      combo: $('.cell-combo', cell),
+      comboNum: $('.cell-combo b', cell),
+      clean: $('.cell-clean', cell),
     };
   }
   joystickEl = $('#joystick');
@@ -231,9 +245,13 @@ function resetHud() {
     cell.counterNum.textContent = '0';
     cell.counter.classList.remove('pop', 'is-complete');
     cell.stun.classList.remove('show');
+    cell.root.classList.remove('cell-clean');
+    if (cell.combo) cell.combo.classList.remove('show');
   }
   if (timerEl) timerEl.classList.remove('is-urgent');
   if (timerValueEl) timerValueEl.textContent = String(GAME_TIME);
+  lastShownTime = -1;
+  lastUrgent = null;
 }
 
 function updateCounter(p, count, pop = true) {
@@ -248,10 +266,37 @@ function updateCounter(p, count, pop = true) {
   }
 }
 
+let lastShownTime = -1;
+let lastUrgent = null;
+
 function updateTimerHud() {
   const shown = Math.max(0, Math.ceil(state.timeLeft));
-  timerValueEl.textContent = String(shown);
-  timerEl.classList.toggle('is-urgent', state.phase === 'playing' && state.timeLeft <= 5);
+  if (shown !== lastShownTime) {
+    lastShownTime = shown;
+    timerValueEl.textContent = String(shown);
+  }
+  const urgent = state.phase === 'playing' && state.timeLeft <= 5;
+  if (urgent !== lastUrgent) {
+    lastUrgent = urgent;
+    timerEl.classList.toggle('is-urgent', urgent);
+  }
+}
+
+function showCombo(p, combo) {
+  const cell = hudCells[p];
+  if (!cell || !cell.combo) return;
+  cell.comboNum.textContent = `×${combo}`;
+  cell.combo.classList.remove('show');
+  void cell.combo.offsetWidth;
+  cell.combo.classList.add('show');
+}
+
+function showPanelClean(p) {
+  const cell = hudCells[p];
+  if (!cell) return;
+  cell.root.classList.remove('cell-clean');
+  void cell.root.offsetWidth;
+  cell.root.classList.add('cell-clean');
 }
 
 function showCountdown(text, isGo = false) {
@@ -392,7 +437,13 @@ function toggleSound() {
 function initScene() {
   const canvas = $('#game');
   try {
-    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+      stencil: false,
+    });
   } catch (err) {
     showFatal('No se pudo iniciar el motor 3D de tu navegador. Prueba a activar la aceleración gráfica o usa otro navegador actualizado.');
     throw err;
@@ -411,12 +462,52 @@ function initScene() {
   rim.position.set(-8, 6, -6);
   scene.add(rim);
 
+  createViews();
+}
+
+function createViews() {
+  views.length = 0;
+  cameras.length = 0;
+  camFits.length = 0;
   for (let i = 0; i < 4; i++) {
-    cameras.push(new THREE.PerspectiveCamera(38, 1, 0.1, 120));
-    const view = new ArenaView(i);
+    // Each camera only sees its own arena (layer i + 1) plus the shared lights
+    // (layer 0). This avoids walking all four boards for every viewport.
+    const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 140);
+    camera.layers.enable(i + 1);
+    cameras.push(camera);
+    const view = new ArenaView(i, state.shape.cols, state.shape.rows);
     views.push(view);
     scene.add(view.group);
   }
+}
+
+function disposeViews() {
+  for (const view of views) {
+    scene.remove(view.group);
+    view.dispose();
+  }
+  views.length = 0;
+  cameras.length = 0;
+  camFits.length = 0;
+}
+
+/**
+ * Rebuilds the boards and simulations for the current orientation:
+ * 10x5 on landscape cells, 5x10 on portrait cells (always 50 tiles).
+ */
+function syncShapeNow() {
+  const next = shapeForViewport(window.innerWidth, window.innerHeight);
+  if (next.cols === state.shape.cols && next.rows === state.shape.rows) return false;
+  state.shape = next;
+  disposeViews();
+  createViews();
+  state.sims = makeSims(state.difficulty);
+  views.forEach((v) => v.reset());
+  if (typeof resetHud === 'function' && hudCells.length) resetHud();
+  if (typeof applyAssignments === 'function' && hudCells.length) applyAssignments(true);
+  measureCells();
+  updateCameraFits();
+  return true;
 }
 
 function showFatal(message) {
@@ -427,27 +518,73 @@ function showFatal(message) {
 }
 
 const camTarget = new THREE.Vector3();
+const quality = { cap: 2, ratio: 1, frameMs: 16, cooldown: 2 };
 
-function placeCamera(camera, view, width, height) {
+/**
+ * Computes the smallest camera distance that keeps the whole board inside its
+ * cell. The boards are now rectangular (10x5 / 5x10), so a single fixed
+ * distance would waste space on one axis and crop the other.
+ */
+function fitCameraFor(view, width, height) {
   const w = Math.max(1, width);
   const h = Math.max(1, height);
   const aspect = w / h;
-  const portrait = aspect < 0.85;
-  camera.fov = portrait ? 42 : 38;
-  camera.aspect = aspect;
-  const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5));
-  const halfW = portrait ? 4.62 : 4.95;
-  const halfH = portrait ? 3.6 : 3.75;
-  const baseDist = portrait ? 11.2 : 13.3;
-  const dist = Math.max(baseDist, halfW / (tanV * aspect), halfH / tanV);
-  const dirY = portrait ? 0.9 : 0.73;
-  const dirZ = portrait ? 0.44 : 0.685;
-  const dl = Math.hypot(dirY, dirZ);
-  camTarget.set(view.worldX, ARENA_Y + 0.02, view.worldZ + (portrait ? 0 : 0.06));
+  const portrait = aspect < 0.82;
+  const fov = portrait ? 40 : 38;
+  const elev = THREE.MathUtils.degToRad(portrait ? 61 : 48);
+  const sinE = Math.sin(elev);
+  const cosE = Math.cos(elev);
+  const tanV = Math.tan(THREE.MathUtils.degToRad(fov * 0.5));
+  const marginX = portrait ? 0.93 : 0.95;
+  const marginY = portrait ? 0.62 : 0.72;
+  // Include a little slack for the tilting frame and the swaying character.
+  const ex = view.shellX + 0.16;
+  const ez = view.shellZ + 0.16;
+  const ys = [-0.2, 0.5];
+  let dist = 5;
+  for (const x of [-ex, ex]) {
+    for (const z of [-ez, ez]) {
+      for (const y of ys) {
+        const qf = -y * sinE - z * cosE;
+        const cy = y * cosE - z * sinE;
+        const needX = Math.abs(x) / (marginX * tanV * aspect) - qf;
+        const needY = Math.abs(cy) / (marginY * tanV) - qf;
+        if (needX > dist) dist = needX;
+        if (needY > dist) dist = needY;
+      }
+    }
+  }
+  return {
+    aspect,
+    fov,
+    dist,
+    sinE,
+    cosE,
+    // In portrait cells the human board gets shifted up slightly so the touch
+    // joystick and jump button sit over the sky rather than over the tiles.
+    targetDz: portrait ? 0.32 : 0.03,
+  };
+}
+
+function updateCameraFits() {
+  camFits = [];
+  for (let p = 0; p < 4; p++) {
+    const view = views[p] || views[0];
+    const rect = cellRects[p];
+    if (!view || !rect) continue;
+    camFits[p] = fitCameraFor(view, rect.width, rect.height);
+  }
+}
+
+function placeCamera(camera, view, fit) {
+  if (!fit) return;
+  camera.fov = fit.fov;
+  camera.aspect = fit.aspect;
+  camTarget.set(view.worldX, ARENA_Y + 0.1, view.worldZ + fit.targetDz);
   camera.position.set(
     camTarget.x + view.shakeX,
-    camTarget.y + (dirY / dl) * dist + view.shakeY,
-    camTarget.z + (dirZ / dl) * dist,
+    camTarget.y + fit.sinE * fit.dist + view.shakeY,
+    camTarget.z + fit.cosE * fit.dist,
   );
   camera.lookAt(camTarget.x + view.shakeX * 0.25, camTarget.y, camTarget.z);
   camera.updateProjectionMatrix();
@@ -461,33 +598,71 @@ function measureCells() {
   }
 }
 
+function resetQuality() {
+  quality.cap = Math.min(window.devicePixelRatio || 1, 2);
+  quality.ratio = Math.min(quality.cap, 1.75);
+  quality.frameMs = 16;
+  quality.cooldown = 2;
+  if (renderer) renderer.setPixelRatio(quality.ratio);
+}
+
+function updateAdaptiveQuality(rawDt) {
+  if (!renderer || document.hidden) return;
+  const ms = Math.min(rawDt * 1000, 180);
+  quality.frameMs += (ms - quality.frameMs) * 0.06;
+  quality.cooldown -= rawDt;
+  if (quality.cooldown > 0) return;
+  const cap = Math.min(window.devicePixelRatio || 1, 2);
+  quality.cap = cap;
+  if (quality.frameMs > 27 && quality.ratio > 0.7) {
+    quality.ratio = Math.max(0.7, quality.ratio - 0.2);
+    renderer.setPixelRatio(quality.ratio);
+    quality.frameMs = 18;
+    quality.cooldown = 1.0;
+  } else if (quality.frameMs < 17.4 && quality.ratio < cap) {
+    quality.ratio = Math.min(cap, quality.ratio + 0.15);
+    renderer.setPixelRatio(quality.ratio);
+    quality.frameMs = 17;
+    quality.cooldown = 1.5;
+  } else {
+    quality.cooldown = 0.5;
+  }
+}
+
 function handleResize() {
   if (!renderer) return;
   const w = window.innerWidth;
   const h = window.innerHeight;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(w, h, false);
   measureCells();
   resizeConfetti();
+  // Rotating a phone while on the menu/result screen swaps 10x5 <-> 5x10.
+  // During a match the board keeps its layout until the next round starts.
+  if (state.phase === 'menu' || state.phase === 'over') {
+    if (!syncShapeNow()) updateCameraFits();
+  } else {
+    updateCameraFits();
+  }
 }
 
 function renderFrame() {
   if (!renderer) return;
-  const w = window.innerWidth;
   const h = window.innerHeight;
-  const dpr = renderer.getPixelRatio();
+  // three.js expects CSS pixels here and applies the device pixel ratio itself.
   renderer.setScissorTest(true);
   for (let p = 0; p < 4; p++) {
     const rect = cellRects[p];
-    if (!rect || rect.width < 2 || rect.height < 2) continue;
-    const vx = Math.round(rect.left * dpr);
-    const vy = Math.round((h - rect.bottom) * dpr);
-    const vw = Math.round(rect.width * dpr);
-    const vh = Math.round(rect.height * dpr);
+    const view = views[p];
+    const camera = cameras[p];
+    if (!rect || !view || !camera || rect.width < 2 || rect.height < 2) continue;
+    const vx = Math.round(rect.left);
+    const vy = Math.round(h - rect.bottom);
+    const vw = Math.round(rect.width);
+    const vh = Math.round(rect.height);
     renderer.setViewport(vx, vy, vw, vh);
     renderer.setScissor(vx, vy, vw, vh);
-    placeCamera(cameras[p], views[p], rect.width, rect.height);
-    renderer.render(scene, cameras[p]);
+    placeCamera(camera, view, camFits[p]);
+    renderer.render(scene, camera);
   }
   renderer.setScissorTest(false);
 }
@@ -770,15 +945,21 @@ function startGame() {
   winnerEl.setAttribute('aria-hidden', 'true');
   hideCountdown();
 
+  // Pick up a phone rotation that happened on the menu/result screen.
+  syncShapeNow();
   applyAssignments();
   state.sims = makeSims(state.difficulty);
   views.forEach((v) => v.reset());
   resetHud();
+  state.combos.fill(0);
+  state.lastRevealAt.fill(-99);
   state.timeLeft = GAME_TIME;
   state.countdown = COUNTDOWN_TIME + 0.24;
   state.lastCount = null;
   state.goTimer = 0;
   state.result = null;
+  state.pendingResult = null;
+  state.finishTimer = 0;
   setPhase('countdown');
   updateTimerHud();
 }
@@ -798,10 +979,24 @@ function handleEvents(playerIndex, events) {
   const view = views[playerIndex];
   for (const e of events) {
     switch (e.type) {
-      case 'reveal':
-        view.triggerReveal(e.tile, sim);
+      case 'reveal': {
+        const now = state.clock;
+        const combo =
+          now - state.lastRevealAt[playerIndex] < 1.35
+            ? Math.min(MAX_COMBO, state.combos[playerIndex] + 1)
+            : 1;
+        state.lastRevealAt[playerIndex] = now;
+        state.combos[playerIndex] = combo;
+        view.triggerReveal(e.tile, sim, combo);
         updateCounter(playerIndex, e.count, true);
-        sound.reveal(playerIndex === 0, e.count);
+        sound.reveal(playerIndex === 0, e.count, combo, TOTAL_TILES);
+        if (playerIndex === 0 && combo >= 2) showCombo(playerIndex, combo);
+        break;
+      }
+      case 'complete':
+        view.triggerComplete();
+        showPanelClean(playerIndex);
+        sound.panelClear(playerIndex === 0);
         break;
       case 'jump':
         view.triggerJump();
@@ -850,10 +1045,29 @@ function endGame(reason) {
   };
   resetInput();
   hideCountdown();
-  setPhase('over');
   timerEl.classList.remove('is-urgent');
+  lastUrgent = false;
   for (let p = 0; p < 4; p++) hudCells[p].stun.classList.remove('show');
+
+  // Completing a panel gets a short slow-motion beat to enjoy the clean-up
+  // before the result card slides in. Time-outs still show the result at once.
+  if (reason === 'complete') {
+    state.pendingResult = state.result;
+    state.finishTimer = FINISH_CELEBRATION;
+    setPhase('finishing');
+    return;
+  }
+  state.pendingResult = null;
+  setPhase('over');
   showResult(state.result);
+}
+
+function revealPendingResult() {
+  const result = state.pendingResult;
+  if (!result) return;
+  state.pendingResult = null;
+  setPhase('over');
+  showResult(result);
 }
 
 function showResult(result) {
@@ -943,10 +1157,15 @@ function showMenu() {
   resetInput();
   hideCountdown();
   sound.click();
+  state.pendingResult = null;
+  state.finishTimer = 0;
+  syncShapeNow();
   applyAssignments(true);
   state.sims = makeSims(state.difficulty);
   views.forEach((v) => v.reset());
   resetHud();
+  state.combos.fill(0);
+  state.lastRevealAt.fill(-99);
   state.timeLeft = GAME_TIME;
   setPhase('menu');
   winnerEl.classList.add('is-hidden');
@@ -1019,6 +1238,15 @@ function update(dt) {
     return;
   }
 
+  if (state.phase === 'finishing') {
+    // Short slow-motion beat while the completed panel celebrates.
+    state.finishTimer -= dt;
+    const slowDt = dt * 0.38;
+    for (let i = 0; i < 4; i++) views[i].update(state.sims[i], slowDt, state.clock, false);
+    if (state.finishTimer <= 0) revealPendingResult();
+    return;
+  }
+
   if (state.phase === 'over') {
     for (let i = 0; i < 4; i++) views[i].update(state.sims[i], dt, state.clock, false);
     updateConfetti(dt);
@@ -1026,8 +1254,10 @@ function update(dt) {
 }
 
 function frame(now) {
-  const dt = Math.min(0.05, Math.max(0, (now - lastFrame) / 1000));
+  const rawDt = Math.max(0, (now - lastFrame) / 1000);
   lastFrame = now;
+  const dt = Math.min(0.06, rawDt);
+  updateAdaptiveQuality(rawDt);
   update(dt);
   renderFrame();
   requestAnimationFrame(frame);
@@ -1075,6 +1305,7 @@ async function init() {
     return;
   }
 
+  resetQuality();
   state.sims = makeSims(state.difficulty);
   views.forEach((v) => v.reset());
   applyAssignments(true);

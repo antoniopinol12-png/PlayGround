@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
-import { GRID, TILE_PITCH, TILE_SIZE, tilePosition } from './simulation.js';
+import { GRID_COLS, GRID_ROWS, TILE_PITCH, TILE_SIZE, tilePosition } from './simulation.js';
 import {
   PICTURES,
   COVER_THEMES,
+  getPicturePixels,
   makeCoverTexture,
-  makeTileTextures,
+  makeTileTexture,
   makeDiscTexture,
   makeStarShape,
 } from './art.js';
@@ -20,6 +21,13 @@ export const ARENA_POSITIONS = [
   [12, 10],
 ];
 
+const FRAME_MARGIN = 0.56;
+const COVER_FLIGHT = 0.56;
+const TILE_POP = 0.5;
+const MAX_COMBO = 9;
+const SPARK_COUNT = 64;
+const RING_COUNT = 22;
+
 function std(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.58, metalness: 0.0, ...extra });
 }
@@ -30,28 +38,53 @@ function easeOutBack(x) {
   return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
 }
 
+function easeOutCubic(x) {
+  return 1 - Math.pow(1 - x, 3);
+}
+
 let sharedCoverTextures = null;
-let sharedTileTextures = null;
+let sharedTileTexture = null;
 let sharedDiscTexture = null;
 
 function ensureTextures() {
   if (!sharedCoverTextures) sharedCoverTextures = [0, 1, 2, 3].map((i) => makeCoverTexture(i));
-  if (!sharedTileTextures) sharedTileTextures = [0, 1, 2, 3].map((i) => makeTileTextures(i));
+  if (!sharedTileTexture) sharedTileTexture = makeTileTexture();
   if (!sharedDiscTexture) sharedDiscTexture = makeDiscTexture();
 }
 
 export class ArenaView {
-  constructor(index) {
-    ensureTextures();
+  constructor(index, cols = GRID_COLS, rows = GRID_ROWS) {
     this.index = index;
+    this.cols = cols;
+    this.rows = rows;
+    this.tileCount = cols * rows;
+    this.halfX = (cols * TILE_PITCH) / 2;
+    this.halfZ = (rows * TILE_PITCH) / 2;
+    this.shellX = this.halfX + FRAME_MARGIN;
+    this.shellZ = this.halfZ + FRAME_MARGIN;
+    this.layer = index + 1;
+
+    ensureTextures();
     this.picture = PICTURES[index % PICTURES.length];
     this.theme = COVER_THEMES[index % COVER_THEMES.length];
+    this.tileColors = getPicturePixels(index % PICTURES.length, cols, rows).map((hex) => new THREE.Color(hex));
+    this._matrix = new THREE.Matrix4();
+    this._pos = new THREE.Vector3();
+    this._quat = new THREE.Quaternion();
+    this._scale = new THREE.Vector3();
+    this._euler = new THREE.Euler();
+    this._tmpColor = new THREE.Color();
+    this._white = new THREE.Color('#ffffff');
     this.shake = 0;
     this.shakeX = 0;
     this.shakeY = 0;
     this.discPulse = 0;
     this.character = null;
     this.timeOffset = index * 1.37;
+
+    this.completeActive = false;
+    this.completeAge = 0;
+    this.fireworkTimer = 0;
 
     const [wx, wz] = ARENA_POSITIONS[index];
     this.worldX = wx;
@@ -67,167 +100,274 @@ export class ArenaView {
       roughness: 0.5,
       metalness: 0,
     });
-    this.tileTopMats = sharedTileTextures[index % 4].map(
-      (tex) => new THREE.MeshStandardMaterial({ map: tex, roughness: 0.46, metalness: 0 }),
-    );
+    this.hiddenTopMat = new THREE.MeshStandardMaterial({
+      map: sharedTileTexture,
+      roughness: 0.46,
+      metalness: 0,
+    });
     this.coverSideMat = std(this.theme.dark, { roughness: 0.6 });
     this.tileSideMat = std('#f5e7cd', { roughness: 0.65 });
     this.cornerMat = std('#ff8a1f', { roughness: 0.45 });
     this.underlayMat = std('#1c205b', { roughness: 0.8 });
+    this.shellMat = std('#c94f2a', {
+      roughness: 0.62,
+      emissive: new THREE.Color('#ff9d2e'),
+      emissiveIntensity: 0,
+    });
+    this.frameMat = std('#ff9f43', {
+      roughness: 0.55,
+      emissive: new THREE.Color('#ffe066'),
+      emissiveIntensity: 0,
+    });
+    this.innerLipMat = std('#ffcf7a', {
+      roughness: 0.6,
+      emissive: new THREE.Color('#fff2b0'),
+      emissiveIntensity: 0,
+    });
 
     this.buildBoard();
     this.buildTiles();
     this.buildDisc();
     this.buildShadows();
-    this.buildSparks();
+    this.buildEffects();
+    this.applyLayer();
+  }
+
+  applyLayer() {
+    this.group.traverse((obj) => obj.layers.set(this.layer));
   }
 
   buildBoard() {
     const board = this.board;
+    const sx = this.shellX;
+    const sz = this.shellZ;
 
-    // Chunky layered frame.
-    const shell = new THREE.Mesh(
-      new RoundedBoxGeometry(9.1, 0.42, 9.1, 4, 0.24),
-      std('#c94f2a', { roughness: 0.62 }),
-    );
+    // Chunky layered frame that matches the 10x5 / 5x10 grid exactly.
+    const shell = new THREE.Mesh(new RoundedBoxGeometry(sx * 2, 0.42, sz * 2, 4, 0.24), this.shellMat);
     shell.position.y = -0.23;
     board.add(shell);
 
     const frame = new THREE.Mesh(
-      new RoundedBoxGeometry(8.8, 0.36, 8.8, 4, 0.26),
-      std('#ff9f43', { roughness: 0.55 }),
+      new RoundedBoxGeometry((sx - 0.13) * 2, 0.36, (sz - 0.13) * 2, 4, 0.24),
+      this.frameMat,
     );
     frame.position.y = 0.02;
     board.add(frame);
 
     const innerLip = new THREE.Mesh(
-      new RoundedBoxGeometry(8.36, 0.2, 8.36, 3, 0.16),
-      std('#ffcf7a', { roughness: 0.6 }),
+      new RoundedBoxGeometry((sx - 0.33) * 2, 0.2, (sz - 0.33) * 2, 3, 0.16),
+      this.innerLipMat,
     );
     innerLip.position.y = 0.14;
     board.add(innerLip);
 
-    const underlay = new THREE.Mesh(new THREE.BoxGeometry(8.04, 0.12, 8.04), this.underlayMat);
+    const underlay = new THREE.Mesh(
+      new THREE.BoxGeometry((this.halfX + 0.04) * 2, 0.12, (this.halfZ + 0.04) * 2),
+      this.underlayMat,
+    );
     underlay.position.y = 0.225;
     board.add(underlay);
 
     // Coloured corner bumpers (tinted with the chosen character colour).
     this.cornerCaps = [];
     const capGeo = new RoundedBoxGeometry(0.62, 0.2, 0.62, 3, 0.09);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
+    for (const dirX of [-1, 1]) {
+      for (const dirZ of [-1, 1]) {
         const cap = new THREE.Mesh(capGeo, this.cornerMat);
-        cap.position.set(sx * 4.06, 0.24, sz * 4.06);
+        cap.position.set(dirX * (sx - 0.36), 0.24, dirZ * (sz - 0.36));
         board.add(cap);
         this.cornerCaps.push(cap);
       }
     }
 
-    // Front star badge.
-    const starGeo = new THREE.ExtrudeGeometry(makeStarShape(0.24, 0.11), { depth: 0.08, bevelEnabled: false });
-    const badge = new THREE.Mesh(starGeo, std('#ffe066', { roughness: 0.35, emissive: '#ffae00', emissiveIntensity: 0.2 }));
-    badge.position.set(0, 0.02, 4.42);
+    // Front star badge (long side on landscape panels, short side on portrait).
+    const badgeX = this.cols < this.rows ? 0 : 0;
+    const badgeZ = this.cols < this.rows ? 0 : sz - 0.02;
+    const badgeGeo = new THREE.ExtrudeGeometry(makeStarShape(0.24, 0.11), { depth: 0.08, bevelEnabled: false });
+    const badge = new THREE.Mesh(
+      badgeGeo,
+      std('#ffe066', { roughness: 0.35, emissive: '#ffae00', emissiveIntensity: 0.2 }),
+    );
+    if (this.cols < this.rows) {
+      // Portrait panel: show the badge at the near/front short edge.
+      badge.position.set(0, 0.02, sz - 0.02);
+      badge.rotation.set(0, 0, 0);
+    } else {
+      badge.position.set(badgeX, 0.02, badgeZ);
+    }
     board.add(badge);
 
     // Fulcrum ball under the centre. Mostly hidden, but peeks out as the frame tilts.
-    const pivot = new THREE.Mesh(new THREE.SphereGeometry(0.64, 24, 16), std('#ffc233', { roughness: 0.3, metalness: 0.1 }));
+    const pivot = new THREE.Mesh(
+      new THREE.SphereGeometry(0.64, 24, 16),
+      std('#ffc233', { roughness: 0.3, metalness: 0.1 }),
+    );
     pivot.position.y = -0.76;
     board.add(pivot);
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 1.0, 0.24, 24), std('#8a3a20', { roughness: 0.6 }));
+    const collar = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.84, 1.0, 0.24, 24),
+      std('#8a3a20', { roughness: 0.6 }),
+    );
     collar.position.y = -0.38;
     board.add(collar);
   }
 
   buildTiles() {
     this.tiles = [];
-    const coverGeo = new THREE.BoxGeometry(1.5, 0.1, 1.5);
-    const hiddenGeo = new THREE.BoxGeometry(TILE_SIZE, 0.1, TILE_SIZE);
-    const coverMats = [
-      this.coverSideMat,
-      this.coverSideMat,
-      this.coverTopMat,
-      this.coverSideMat,
-      this.coverSideMat,
-      this.coverSideMat,
-    ];
-    for (let i = 0; i < GRID * GRID; i++) {
-      const t = tilePosition(i);
-      const cover = new THREE.Mesh(coverGeo, coverMats);
-      cover.position.set(t.x, TILE_TOP - 0.05, t.z);
-      this.board.add(cover);
+    const N = this.tileCount;
+    const coverW = TILE_PITCH - 0.02;
+    const coverY = TILE_TOP - 0.05;
+    // The top planes are baked slightly above their matching body boxes so
+    // both instanced meshes can share exactly the same transform matrix.
+    const coverTopGeo = new THREE.PlaneGeometry(coverW, coverW).rotateX(-Math.PI / 2).translate(0, 0.052, 0);
+    const coverBodyGeo = new THREE.BoxGeometry(coverW, 0.1, coverW);
+    const hiddenTopGeo = new THREE.PlaneGeometry(TILE_SIZE, TILE_SIZE).rotateX(-Math.PI / 2).translate(0, 0.05, 0);
+    const hiddenBodyGeo = new THREE.BoxGeometry(TILE_SIZE, 0.09, TILE_SIZE);
 
-      const hiddenMats = [
-        this.tileSideMat,
-        this.tileSideMat,
-        this.tileTopMats[i],
-        this.tileSideMat,
-        this.tileSideMat,
-        this.tileSideMat,
-      ];
-      const hidden = new THREE.Mesh(hiddenGeo, hiddenMats);
-      hidden.position.set(t.x, TILE_TOP - 0.05, t.z);
-      hidden.visible = false;
-      hidden.scale.set(0.2, 0.2, 0.2);
-      this.board.add(hidden);
+    const makeInstanced = (geo, mat, withColor = false) => {
+      const mesh = new THREE.InstancedMesh(geo, mat, N);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      if (withColor) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
+      if (withColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+      this.board.add(mesh);
+      return mesh;
+    };
 
+    // Four instanced draws replace 200 individual tile meshes, keeping all
+    // four split-screen boards light enough to stay smooth on phones.
+    this.coverTops = makeInstanced(coverTopGeo, this.coverTopMat);
+    this.coverBodies = makeInstanced(coverBodyGeo, this.coverSideMat);
+    this.hiddenTops = makeInstanced(hiddenTopGeo, this.hiddenTopMat, true);
+    this.hiddenBodies = makeInstanced(hiddenBodyGeo, this.tileSideMat);
+
+    for (let i = 0; i < N; i++) {
+      const t = tilePosition(i, this.cols, this.rows);
       this.tiles.push({
         index: i,
         x: t.x,
         z: t.z,
-        baseY: TILE_TOP - 0.05,
-        cover,
-        hidden,
+        baseY: coverY,
+        color: this.tileColors[i],
         state: 'hidden',
+        visible: false,
         t: 0,
+        popT: 0,
+        glow: 0,
+        colorDirty: true,
         dirX: 0,
         dirZ: 0,
         spinX: 0,
         spinZ: 0,
-        lift: 0,
       });
     }
+    this.syncTileInstances();
+  }
+
+  /** Composes the shared matrix for one tile's top plane + body pair. */
+  setInstancePair(topMesh, bodyMesh, index, x, y, z, rx, ry, rz, sx, sy, sz) {
+    this._pos.set(x, y, z);
+    this._euler.set(rx, ry, rz);
+    this._quat.setFromEuler(this._euler);
+    this._scale.set(sx, sy, sz);
+    this._matrix.compose(this._pos, this._quat, this._scale);
+    topMesh.setMatrixAt(index, this._matrix);
+    bodyMesh.setMatrixAt(index, this._matrix);
+  }
+
+  /** Writes every tile transform and colour; cheap for 50 tiles. */
+  syncTileInstances() {
+    let colorsDirty = false;
+    for (const tile of this.tiles) {
+      // Cover: intact while hidden, tumbling away while flying, gone afterwards.
+      if (tile.state === 'hidden') {
+        this.setInstancePair(this.coverTops, this.coverBodies, tile.index, tile.x, tile.baseY, tile.z, 0, 0, 0, 1, 1, 1);
+      } else if (tile.state === 'flying') {
+        const p = Math.min(1, tile.t / COVER_FLIGHT);
+        const shrink = p < 0.44 ? 1 + p * 0.18 : Math.max(0.02, 1 - Math.pow((p - 0.44) / 0.56, 2) * 0.98);
+        this.setInstancePair(
+          this.coverTops,
+          this.coverBodies,
+          tile.index,
+          tile.x + tile.dirX * p * 1.25,
+          tile.baseY + 1.25 * p + 2.15 * p * p,
+          tile.z + tile.dirZ * p * 1.25,
+          tile.spinX * p,
+          0,
+          tile.spinZ * p,
+          shrink,
+          shrink,
+          shrink,
+        );
+      } else {
+        this.setInstancePair(this.coverTops, this.coverBodies, tile.index, tile.x, tile.baseY, tile.z, 0, 0, 0, 0.0001, 0.0001, 0.0001);
+      }
+
+      // Picture tile: pops in with overshoot, then rests flat.
+      if (!tile.visible) {
+        this.setInstancePair(this.hiddenTops, this.hiddenBodies, tile.index, tile.x, tile.baseY, tile.z, 0, 0, 0, 0.0001, 0.0001, 0.0001);
+      } else {
+        const p = Math.min(1, tile.popT / TILE_POP);
+        const s = 0.22 + 0.78 * easeOutCubic(p) + Math.sin(p * Math.PI) * 0.14;
+        const popLift = tile.popT < TILE_POP ? Math.sin(p * Math.PI) * 0.19 : 0;
+        const sy = 1 + (1 - p) * 0.12;
+        this.setInstancePair(this.hiddenTops, this.hiddenBodies, tile.index, tile.x, tile.baseY + popLift, tile.z, 0, 0, 0, s, sy, s);
+      }
+
+      if (tile.colorDirty || tile.glow > 0) {
+        this._tmpColor.copy(tile.color).lerp(this._white, tile.glow * 0.55);
+        this.hiddenTops.setColorAt(tile.index, this._tmpColor);
+        colorsDirty = true;
+        if (tile.glow <= 0) tile.colorDirty = false;
+      }
+    }
+    this.coverTops.instanceMatrix.needsUpdate = true;
+    this.coverBodies.instanceMatrix.needsUpdate = true;
+    this.hiddenTops.instanceMatrix.needsUpdate = true;
+    this.hiddenBodies.instanceMatrix.needsUpdate = true;
+    if (colorsDirty && this.hiddenTops.instanceColor) this.hiddenTops.instanceColor.needsUpdate = true;
   }
 
   buildDisc() {
     this.discGroup = new THREE.Group();
-    this.discGroup.position.set(-TILE_PITCH, TILE_TOP + 0.14, TILE_PITCH);
+    this.discGroup.position.set(-TILE_PITCH * 1.5, TILE_TOP + 0.14, TILE_PITCH * 0.5);
     this.board.add(this.discGroup);
 
     const sideMat = std('#ffc233', { roughness: 0.3, metalness: 0.15 });
     const topMat = new THREE.MeshStandardMaterial({ map: sharedDiscTexture, roughness: 0.36, metalness: 0.0 });
     const bottomMat = std('#a81148', { roughness: 0.6 });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.6, 0.26, 40), [sideMat, topMat, bottomMat]);
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.54, 0.24, 36), [sideMat, topMat, bottomMat]);
     this.discGroup.add(body);
 
     const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(0.55, 0.062, 12, 44),
+      new THREE.TorusGeometry(0.49, 0.056, 12, 40),
       std('#ffd95e', { roughness: 0.3, metalness: 0.15 }),
     );
     rim.rotation.x = Math.PI / 2;
-    rim.position.y = 0.085;
+    rim.position.y = 0.08;
     this.discGroup.add(rim);
 
     const base = new THREE.Mesh(
-      new THREE.TorusGeometry(0.56, 0.07, 10, 40),
+      new THREE.TorusGeometry(0.5, 0.062, 10, 36),
       std('#d42a6c', { roughness: 0.45 }),
     );
     base.rotation.x = Math.PI / 2;
-    base.position.y = -0.105;
+    base.position.y = -0.095;
     this.discGroup.add(base);
   }
 
   buildShadows() {
-    const geo = new THREE.CircleGeometry(1, 28);
-    this.discShadowMat = new THREE.MeshBasicMaterial({
+    const discShadowMat = new THREE.MeshBasicMaterial({
       color: '#0c1640',
       transparent: true,
       opacity: 0.24,
       depthWrite: false,
     });
-    this.discShadow = new THREE.Mesh(geo, this.discShadowMat);
+    this.discShadowMat = discShadowMat;
+    this.discShadow = new THREE.Mesh(new THREE.CircleGeometry(1, 26), discShadowMat);
     this.discShadow.rotation.x = -Math.PI / 2;
     this.discShadow.position.y = TILE_TOP + 0.012;
-    this.discShadow.scale.set(0.66, 0.62, 1);
+    this.discShadow.scale.set(0.6, 0.56, 1);
     this.board.add(this.discShadow);
 
     this.playerShadowMat = new THREE.MeshBasicMaterial({
@@ -236,22 +376,44 @@ export class ArenaView {
       opacity: 0.24,
       depthWrite: false,
     });
-    this.playerShadow = new THREE.Mesh(new THREE.CircleGeometry(0.46, 24), this.playerShadowMat);
+    this.playerShadow = new THREE.Mesh(new THREE.CircleGeometry(0.42, 22), this.playerShadowMat);
     this.playerShadow.rotation.x = -Math.PI / 2;
     this.playerShadow.position.y = TILE_TOP + 0.014;
     this.board.add(this.playerShadow);
   }
 
-  buildSparks() {
+  buildEffects() {
+    // Sparkles.
     this.sparks = [];
-    const geo = new THREE.OctahedronGeometry(0.09, 0);
-    const colors = ['#ffe14d', '#ffffff', '#ff8fb1', '#7fe3ef', '#ffb703'];
-    const mats = colors.map((c) => std(c, { roughness: 0.3, emissive: c, emissiveIntensity: 0.35 }));
-    for (let i = 0; i < 30; i++) {
+    const geo = new THREE.OctahedronGeometry(0.085, 0);
+    const colors = ['#ffe14d', '#ffffff', '#ff8fb1', '#7fe3ef', '#ffb703', this.theme.light];
+    const mats = colors.map((c) => std(c, { roughness: 0.3, emissive: c, emissiveIntensity: 0.45 }));
+    for (let i = 0; i < SPARK_COUNT; i++) {
       const mesh = new THREE.Mesh(geo, mats[i % mats.length]);
       mesh.visible = false;
       this.board.add(mesh);
-      this.sparks.push({ mesh, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0 });
+      this.sparks.push({ mesh, life: 0, maxLife: 1, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, baseScale: 1 });
+    }
+
+    // Expanding flat rings for tile pops and the panel-clear shockwave.
+    this.rings = [];
+    const ringGeo = new THREE.RingGeometry(0.4, 0.58, 36);
+    for (let i = 0; i < RING_COUNT; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#fff2a8',
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = TILE_TOP + 0.11;
+      mesh.visible = false;
+      mesh.renderOrder = 3;
+      this.board.add(mesh);
+      this.rings.push({ mesh, mat, life: 0, maxLife: 0.5, startScale: 0.5, endScale: 2, startOpacity: 0.9 });
     }
   }
 
@@ -260,20 +422,38 @@ export class ArenaView {
     for (const s of this.sparks) {
       if (s.life > 0) continue;
       const a = Math.random() * Math.PI * 2;
-      const speed = (1.1 + Math.random() * 2.0) * power;
-      s.life = 0.45 + Math.random() * 0.4;
+      const speed = (1.0 + Math.random() * 2.1) * power;
+      s.life = 0.45 + Math.random() * 0.42;
       s.maxLife = s.life;
       s.vx = Math.cos(a) * speed;
       s.vz = Math.sin(a) * speed;
-      s.vy = 2.2 + Math.random() * 2.6 * power;
+      s.vy = 2.2 + Math.random() * 2.8 * power;
       s.rx = (Math.random() - 0.5) * 12;
       s.rz = (Math.random() - 0.5) * 12;
+      s.baseScale = 0.7 + Math.random() * 0.7;
       s.mesh.position.set(x, y, z);
       s.mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-      s.mesh.scale.setScalar(0.7 + Math.random() * 0.7);
+      s.mesh.scale.setScalar(s.baseScale);
       s.mesh.visible = true;
       emitted += 1;
       if (emitted >= count) break;
+    }
+  }
+
+  emitRing(x, z, { life = 0.5, startScale = 0.5, endScale = 2, color = '#fff2a8', opacity = 0.9 } = {}) {
+    for (const ring of this.rings) {
+      if (ring.life > 0) continue;
+      ring.life = life;
+      ring.maxLife = life;
+      ring.startScale = startScale;
+      ring.endScale = endScale;
+      ring.startOpacity = opacity;
+      ring.mat.color.set(color);
+      ring.mat.opacity = opacity;
+      ring.mesh.position.set(x, TILE_TOP + 0.11, z);
+      ring.mesh.scale.setScalar(startScale);
+      ring.mesh.visible = true;
+      return;
     }
   }
 
@@ -282,32 +462,62 @@ export class ArenaView {
       disposeCharacter(this.character);
       this.character = null;
     }
+    if (!id) return;
     const ch = createCharacter(id);
     this.character = ch;
     this.board.add(ch.group);
+    ch.group.traverse((obj) => obj.layers.set(this.layer));
     const meta = CHARACTER_BY_ID[id] || ch.meta;
     this.cornerMat.color.set(meta.color);
     ch.group.position.set(0, TILE_TOP, 0.7);
   }
 
+  dispose() {
+    if (this.character) {
+      disposeCharacter(this.character);
+      this.character = null;
+    }
+    this.group.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.geometry?.dispose?.();
+        const materials = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of materials) m?.dispose?.();
+      }
+    });
+    this.group.parent?.remove(this.group);
+  }
+
   reset() {
     for (const tile of this.tiles) {
       tile.state = 'hidden';
+      tile.visible = false;
       tile.t = 0;
-      tile.cover.visible = true;
-      tile.cover.position.set(tile.x, tile.baseY, tile.z);
-      tile.cover.rotation.set(0, 0, 0);
-      tile.cover.scale.setScalar(1);
-      tile.hidden.visible = false;
-      tile.hidden.scale.set(0.2, 0.2, 0.2);
-      tile.hidden.position.set(tile.x, tile.baseY, tile.z);
+      tile.popT = 0;
+      tile.glow = 0;
+      tile.colorDirty = true;
     }
+    this.syncTileInstances();
     for (const s of this.sparks) {
       s.life = 0;
       s.mesh.visible = false;
     }
+    for (const ring of this.rings) {
+      ring.life = 0;
+      ring.mesh.visible = false;
+      ring.mat.opacity = 0;
+    }
     this.discPulse = 0;
     this.shake = 0;
+    this.shakeX = 0;
+    this.shakeY = 0;
+    this.completeActive = false;
+    this.completeAge = 0;
+    this.fireworkTimer = 0;
+    this.board.position.set(0, 0, 0);
+    this.board.rotation.set(0, 0, 0);
+    this.shellMat.emissiveIntensity = 0;
+    this.frameMat.emissiveIntensity = 0;
+    this.innerLipMat.emissiveIntensity = 0;
     if (this.character) {
       this.character.squash = 0;
       this.character.group.position.set(0, TILE_TOP, 0.7);
@@ -315,11 +525,16 @@ export class ArenaView {
     }
   }
 
-  triggerReveal(tileIndex, arena) {
+  triggerReveal(tileIndex, arena, combo = 1) {
     const tile = this.tiles[tileIndex];
     if (!tile || tile.state !== 'hidden') return;
+    const level = Math.max(1, Math.min(MAX_COMBO, combo));
     tile.state = 'flying';
+    tile.visible = true;
     tile.t = 0;
+    tile.popT = 0;
+    tile.glow = 1;
+    tile.colorDirty = true;
     const cx = tile.x;
     const cz = tile.z;
     const dx = cx === 0 ? (Math.random() - 0.5) * 2 : Math.sign(cx) * 0.4 + (Math.random() - 0.5);
@@ -327,15 +542,38 @@ export class ArenaView {
     const dl = Math.hypot(dx, dz) || 1;
     tile.dirX = (dx / dl) * (0.8 + Math.random() * 0.7);
     tile.dirZ = (dz / dl) * (0.8 + Math.random() * 0.7);
-    tile.spinX = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.5);
-    tile.spinZ = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.5);
-    tile.hidden.visible = true;
-    tile.hidden.scale.set(0.2, 0.2, 0.2);
-    tile.hidden.position.set(tile.x, tile.baseY, tile.z);
-    tile.hidden.rotation.set(0, 0, 0);
+    tile.spinX = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.6);
+    tile.spinZ = (Math.random() < 0.5 ? -1 : 1) * (2.5 + Math.random() * 2.6);
 
-    this.emitSparks(tile.x, TILE_TOP + 0.28, tile.z, 8, 0.95);
+    // Juicier every time: combos add sparkles, a bigger ring, a brighter pop.
+    const sparkCount = 7 + Math.min(8, level) * 2;
+    this.emitSparks(tile.x, TILE_TOP + 0.3, tile.z, sparkCount, 0.95 + Math.min(5, level - 1) * 0.08);
+    this.emitRing(tile.x, tile.z, {
+      life: 0.44 + Math.min(4, level - 1) * 0.03,
+      startScale: 0.45,
+      endScale: 1.25 + Math.min(6, level - 1) * 0.18,
+      color: level >= 4 ? '#ffe14d' : this.theme.light,
+      opacity: 0.92,
+    });
+    this.shake = Math.max(this.shake, 0.028 + Math.min(6, level - 1) * 0.009);
     void arena;
+  }
+
+  triggerComplete() {
+    if (this.completeActive) return;
+    this.completeActive = true;
+    this.completeAge = 0;
+    this.fireworkTimer = 0;
+    this.shake = Math.max(this.shake, 0.56);
+    const reach = Math.max(this.halfX, this.halfZ);
+    this.emitRing(0, 0, { life: 1.15, startScale: 0.9, endScale: reach * 2.1, color: '#ffe14d', opacity: 1 });
+    this.emitRing(0, 0, { life: 1.45, startScale: 0.4, endScale: reach * 2.7, color: this.theme.light, opacity: 0.85 });
+    this.emitRing(0, 0, { life: 1.8, startScale: 0.3, endScale: reach * 3.2, color: '#ffffff', opacity: 0.55 });
+    for (let i = 0; i < 12; i++) {
+      const fx = (Math.random() - 0.5) * this.halfX * 1.7;
+      const fz = (Math.random() - 0.5) * this.halfZ * 1.7;
+      this.emitSparks(fx, TILE_TOP + 0.3, fz, 14, 1.55);
+    }
   }
 
   triggerImpact(x, z, power = 1) {
@@ -391,6 +629,42 @@ export class ArenaView {
     this.board.rotation.x = tilt.x;
     this.board.rotation.z = tilt.z;
 
+    // Panel-clear celebration: golden frame pulse, a little hop and fireworks.
+    if (this.completeActive) {
+      this.completeAge += dt;
+      this.fireworkTimer -= dt;
+      if (this.completeAge < 1.9 && this.fireworkTimer <= 0) {
+        this.fireworkTimer = 0.12;
+        const fx = (Math.random() - 0.5) * this.halfX * 1.75;
+        const fz = (Math.random() - 0.5) * this.halfZ * 1.75;
+        this.emitSparks(fx, TILE_TOP + 0.35, fz, 10, 1.45);
+        if (Math.random() < 0.45) {
+          this.emitRing(fx, fz, {
+            life: 0.6,
+            startScale: 0.35,
+            endScale: 1.9,
+            color: Math.random() < 0.5 ? '#ffe14d' : this.theme.light,
+            opacity: 0.85,
+          });
+        }
+      }
+      const fade = Math.max(0, 1 - this.completeAge / 2.3);
+      const pulse = 0.5 + 0.5 * Math.sin(this.completeAge * 14);
+      this.frameMat.emissiveIntensity = fade * (0.28 + pulse * 0.6);
+      this.innerLipMat.emissiveIntensity = fade * (0.18 + pulse * 0.4);
+      this.shellMat.emissiveIntensity = fade * (0.1 + pulse * 0.25);
+      const hopT = Math.min(1, this.completeAge / 0.46);
+      const settleT = Math.min(1, Math.max(0, (this.completeAge - 0.46) / 0.9));
+      this.board.position.y = Math.sin(hopT * Math.PI) * 0.22 + Math.sin(settleT * Math.PI) * 0.06;
+      if (this.completeAge >= 2.4) {
+        this.completeActive = false;
+        this.board.position.y = 0;
+        this.frameMat.emissiveIntensity = 0;
+        this.innerLipMat.emissiveIntensity = 0;
+        this.shellMat.emissiveIntensity = 0;
+      }
+    }
+
     // Disc.
     this.discPulse = Math.max(0, this.discPulse - dt * 4.5);
     const pulse = Math.sin(this.discPulse * Math.PI) * 0.12;
@@ -400,7 +674,7 @@ export class ArenaView {
     this.discGroup.scale.set(ds, 1 - pulse * 0.8, ds);
     this.discShadow.position.set(disc.x - tilt.z * 0.18, TILE_TOP + 0.012, disc.z + tilt.x * 0.18);
     const discShadowScale = 1 + pulse * 0.2;
-    this.discShadow.scale.set(0.68 * discShadowScale, 0.6 * discShadowScale, 1);
+    this.discShadow.scale.set(0.62 * discShadowScale, 0.56 * discShadowScale, 1);
 
     // Player character.
     if (this.character) {
@@ -412,39 +686,18 @@ export class ArenaView {
     this.playerShadow.scale.setScalar(1 - airNorm * 0.32);
     this.playerShadowMat.opacity = 0.24 * (1 - airNorm * 0.45);
 
-    // Tiles.
+    // Tiles: cover flies off, picture pops in with overshoot and a soft flash.
     for (const tile of this.tiles) {
       if (tile.state === 'flying') {
         tile.t += dt;
-        const p = Math.min(1, tile.t / 0.54);
-        const lift = 1.15 * p + 2.6 * p * p;
-        tile.cover.position.set(
-          tile.x + tile.dirX * p * 1.1,
-          tile.baseY + lift,
-          tile.z + tile.dirZ * p * 1.1,
-        );
-        tile.cover.rotation.set(tile.spinX * p, 0, tile.spinZ * p);
-        const shrink = Math.max(0.02, 1 - p * p * 0.92);
-        tile.cover.scale.setScalar(shrink);
-        if (p >= 1) {
-          tile.cover.visible = false;
-          tile.state = 'revealed';
-          tile.cover.position.set(tile.x, tile.baseY, tile.z);
-          tile.cover.rotation.set(0, 0, 0);
-        }
+        if (tile.t >= COVER_FLIGHT) tile.state = 'revealed';
       }
-      if (tile.hidden.visible) {
-        // Pop-in animation driven by the time since reveal started.
-        const age = tile.state === 'flying' ? tile.t : 10;
-        const p = Math.min(1, (age + dt) / 0.42);
-        const s = 0.25 + 0.75 * easeOutBack(p);
-        const popLift = Math.sin(Math.min(1, p) * Math.PI) * 0.13;
-        tile.hidden.position.y = tile.baseY + popLift;
-        tile.hidden.scale.set(s, 1 + (1 - Math.min(1, p)) * 0.1, s);
-      }
+      if (tile.popT < TILE_POP) tile.popT = Math.min(TILE_POP, tile.popT + dt);
+      if (tile.glow > 0) tile.glow = Math.max(0, tile.glow - dt * 2.7);
     }
+    this.syncTileInstances();
 
-    // Sparks.
+    // Sparkles.
     for (const s of this.sparks) {
       if (s.life <= 0) continue;
       s.life -= dt;
@@ -459,11 +712,26 @@ export class ArenaView {
       s.mesh.rotation.x += s.rx * dt;
       s.mesh.rotation.z += s.rz * dt;
       const k = s.life / s.maxLife;
-      s.mesh.scale.setScalar(Math.max(0.05, k * 1.15));
+      s.mesh.scale.setScalar(Math.max(0.05, k * s.baseScale * 1.15));
       if (s.mesh.position.y < TILE_TOP + 0.03) {
         s.mesh.position.y = TILE_TOP + 0.03;
         s.vy = Math.abs(s.vy) * 0.35;
       }
+    }
+
+    // Expanding rings.
+    for (const ring of this.rings) {
+      if (ring.life <= 0) continue;
+      ring.life -= dt;
+      if (ring.life <= 0) {
+        ring.mesh.visible = false;
+        ring.mat.opacity = 0;
+        continue;
+      }
+      const p = 1 - ring.life / ring.maxLife;
+      const scale = ring.startScale + (ring.endScale - ring.startScale) * easeOutCubic(p);
+      ring.mesh.scale.setScalar(scale);
+      ring.mat.opacity = ring.startOpacity * (1 - p) * (1 - p * 0.25);
     }
 
     // Short camera shake, decays quickly.

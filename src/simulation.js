@@ -1,24 +1,55 @@
 // Pure gameplay simulation for "Marcos Locos".
 // No rendering code lives here so the rules can be tuned and tested in Node.
 
-export const GRID = 5;
-export const TILE_PITCH = 1.54;
-export const TILE_SIZE = 1.46;
+export const GRID_COLS = 10;
+export const GRID_ROWS = 5;
+export const TILES_COUNT = GRID_COLS * GRID_ROWS;
+export const TILE_PITCH = 1.24;
+export const TILE_SIZE = 1.16;
 export const HALF_TILE = TILE_SIZE / 2;
-export const RIM = 4.4;
-export const DISC_RADIUS = 0.56;
-export const PLAYER_RADIUS = 0.36;
-export const DISC_LIMIT = RIM - DISC_RADIUS - 0.18;
-export const PLAYER_LIMIT = RIM - PLAYER_RADIUS - 0.18;
+export const RIM_MARGIN = 0.46;
+export const DISC_RADIUS = 0.5;
+export const PLAYER_RADIUS = 0.33;
 export const MAX_TILT = 0.25;
-export const GAME_TIME = 30;
+export const GAME_TIME = 45;
 export const STUN_TIME = 1.0;
 export const COUNTDOWN_TIME = 3.0;
 export const JUMP_VELOCITY = 7.2;
 export const GRAVITY = 22;
-export const PLAYER_MAX_SPEED = 4.2;
+export const PLAYER_MAX_SPEED = 4.6;
 export const DISC_WEIGHT = 0.3;
 export const PLAYER_WEIGHT = 1.0;
+export const DEFAULT_SHAPE = { cols: GRID_COLS, rows: GRID_ROWS };
+// Kept for backwards compatibility with older scripts/tests.
+export const GRID = GRID_COLS;
+
+/**
+ * Panels are twice as big as the original 5x5 board: 50 tiles in landscape
+ * (10x5) and the same 50 tiles rotated for portrait phones (5x10).
+ */
+export function shapeForViewport(width, height) {
+  return width >= height ? { cols: GRID_COLS, rows: GRID_ROWS } : { cols: GRID_ROWS, rows: GRID_COLS };
+}
+
+export function metricsFor(cols = GRID_COLS, rows = GRID_ROWS) {
+  const halfX = (cols * TILE_PITCH) / 2;
+  const halfZ = (rows * TILE_PITCH) / 2;
+  const rimX = halfX + RIM_MARGIN;
+  const rimZ = halfZ + RIM_MARGIN;
+  return {
+    cols,
+    rows,
+    tileCount: cols * rows,
+    halfX,
+    halfZ,
+    rimX,
+    rimZ,
+    discLimitX: rimX - DISC_RADIUS - 0.12,
+    discLimitZ: rimZ - DISC_RADIUS - 0.12,
+    playerLimitX: rimX - PLAYER_RADIUS - 0.12,
+    playerLimitZ: rimZ - PLAYER_RADIUS - 0.12,
+  };
+}
 
 const TILT_STIFFNESS = 72;
 const TILT_DAMPING = 13.5;
@@ -88,19 +119,22 @@ export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-export function tilePosition(index) {
-  const col = index % GRID;
-  const row = Math.floor(index / GRID);
+export function tilePosition(index, cols = GRID_COLS, rows = GRID_ROWS) {
+  const col = index % cols;
+  const row = Math.floor(index / cols);
   return {
-    x: (col - (GRID - 1) / 2) * TILE_PITCH,
-    z: (row - (GRID - 1) / 2) * TILE_PITCH,
+    x: (col - (cols - 1) / 2) * TILE_PITCH,
+    z: (row - (rows - 1) / 2) * TILE_PITCH,
     col,
     row,
   };
 }
 
-export function createArena(index, difficulty = 'medium', isHuman = false) {
+export function createArena(index, difficulty = 'medium', isHuman = false, shape = DEFAULT_SHAPE) {
   const cfg = DIFFICULTIES[difficulty] || DIFFICULTIES.medium;
+  const cols = Math.max(2, Math.floor(shape?.cols || GRID_COLS));
+  const rows = Math.max(2, Math.floor(shape?.rows || GRID_ROWS));
+  const metrics = metricsFor(cols, rows);
   const arena = {
     index,
     difficulty: cfg.key,
@@ -110,6 +144,7 @@ export function createArena(index, difficulty = 'medium', isHuman = false) {
     finished: false,
     winner: false,
     events: [],
+    ...metrics,
     player: {
       x: 0,
       z: 0.15,
@@ -124,8 +159,8 @@ export function createArena(index, difficulty = 'medium', isHuman = false) {
       jumps: 0,
     },
     disc: {
-      x: -TILE_PITCH,
-      z: TILE_PITCH,
+      x: -TILE_PITCH * 1.5,
+      z: TILE_PITCH * 0.5,
       vx: 0,
       vz: 0,
       spin: 0,
@@ -133,7 +168,7 @@ export function createArena(index, difficulty = 'medium', isHuman = false) {
     // tilt.x is rotation around X (tips toward +Z / the camera),
     // tilt.z is rotation around Z (tips toward -X).
     tilt: { x: 0, z: 0, vx: 0, vz: 0 },
-    revealed: new Array(GRID * GRID).fill(false),
+    revealed: new Array(metrics.tileCount).fill(false),
     count: 0,
     ai: {
       cfg,
@@ -150,8 +185,9 @@ export function createArena(index, difficulty = 'medium', isHuman = false) {
   return arena;
 }
 
-export function resetArena(arena, difficulty = arena.difficulty) {
-  const fresh = createArena(arena.index, difficulty, arena.isHuman);
+export function resetArena(arena, difficulty = arena.difficulty, shape = null) {
+  const nextShape = shape || { cols: arena.cols, rows: arena.rows };
+  const fresh = createArena(arena.index, difficulty, arena.isHuman, nextShape);
   // Preserve the arena object identity and events array.
   for (const key of Object.keys(arena)) {
     if (key !== 'events') delete arena[key];
@@ -179,18 +215,23 @@ function chooseAITarget(arena) {
   if (Math.random() < cfg.tileAim) {
     const fx = disc.x + disc.vx * cfg.lead;
     const fz = disc.z + disc.vz * cfg.lead;
+    // Look for the shortest path to a nearby unrevealed tile. The old "nearest
+    // tile" rule used world units, which accidentally favoured the narrow axis
+    // on rectangular boards, so distances are normalised by the panel shape.
+    const normX = 1 / arena.rimX;
+    const normZ = 1 / arena.rimZ;
     let bestScore = -Infinity;
     for (let i = 0; i < revealed.length; i++) {
       if (revealed[i]) continue;
-      const t = tilePosition(i);
-      const dLead = Math.hypot(t.x - fx, t.z - fz);
-      const dNow = Math.hypot(t.x - disc.x, t.z - disc.z);
+      const t = tilePosition(i, arena.cols, arena.rows);
+      const dLead = Math.hypot((t.x - fx) * normX, (t.z - fz) * normZ);
+      const dNow = Math.hypot((t.x - disc.x) * normX, (t.z - disc.z) * normZ);
       let score = -(dLead * 0.64 + dNow * 0.36);
       if (cfg.chain > 0) {
-        if (t.row > 0 && !revealed[i - GRID]) score += cfg.chain;
-        if (t.row < GRID - 1 && !revealed[i + GRID]) score += cfg.chain;
+        if (t.row > 0 && !revealed[i - arena.cols]) score += cfg.chain;
+        if (t.row < arena.rows - 1 && !revealed[i + arena.cols]) score += cfg.chain;
         if (t.col > 0 && !revealed[i - 1]) score += cfg.chain;
-        if (t.col < GRID - 1 && !revealed[i + 1]) score += cfg.chain;
+        if (t.col < arena.cols - 1 && !revealed[i + 1]) score += cfg.chain;
       }
       if (score > bestScore) {
         bestScore = score;
@@ -200,7 +241,7 @@ function chooseAITarget(arena) {
   }
 
   if (targetIndex >= 0) {
-    const tile = tilePosition(targetIndex);
+    const tile = tilePosition(targetIndex, arena.cols, arena.rows);
     let ux = tile.x - disc.x;
     let uz = tile.z - disc.z;
     let len = Math.hypot(ux, uz);
@@ -227,22 +268,33 @@ function chooseAITarget(arena) {
     }
     // Weighted balance: (wP * p + wD * d) / (wP + wD).
     // Solve for the player position that tilts the frame in the wanted direction.
-    const pull = cfg.pull * (0.9 + Math.random() * 0.2);
+    // Pull scales with the panel axes so every panel tilts just as decisively.
+    const jitter = 0.9 + Math.random() * 0.2;
+    const pullX = cfg.pull * (arena.rimX / 4.4) * jitter;
+    const pullZ = cfg.pull * (arena.rimZ / 4.4) * jitter;
     const ratio = DISC_WEIGHT / PLAYER_WEIGHT;
-    ai.targetX = clamp(ux * pull * (1 + ratio) - ratio * disc.x, -PLAYER_LIMIT * 0.94, PLAYER_LIMIT * 0.94);
-    ai.targetZ = clamp(uz * pull * (1 + ratio) - ratio * disc.z, -PLAYER_LIMIT * 0.94, PLAYER_LIMIT * 0.94);
+    ai.targetX = clamp(
+      ux * pullX * (1 + ratio) - ratio * disc.x,
+      -arena.playerLimitX * 0.96,
+      arena.playerLimitX * 0.96,
+    );
+    ai.targetZ = clamp(
+      uz * pullZ * (1 + ratio) - ratio * disc.z,
+      -arena.playerLimitZ * 0.96,
+      arena.playerLimitZ * 0.96,
+    );
     if (cfg.posNoise > 0) {
       const a = Math.atan2(uz, ux) + (Math.random() - 0.5) * Math.PI * 1.4;
       const n = cfg.posNoise * (0.4 + Math.random() * 0.6);
-      ai.targetX = clamp(ai.targetX + Math.cos(a) * n, -PLAYER_LIMIT, PLAYER_LIMIT);
-      ai.targetZ = clamp(ai.targetZ + Math.sin(a) * n, -PLAYER_LIMIT, PLAYER_LIMIT);
+      ai.targetX = clamp(ai.targetX + Math.cos(a) * n, -arena.playerLimitX, arena.playerLimitX);
+      ai.targetZ = clamp(ai.targetZ + Math.sin(a) * n, -arena.playerLimitZ, arena.playerLimitZ);
     }
   } else {
     // Wandering: pick a casual spot on the frame and tilt towards it.
-    const r = cfg.radius * (0.45 + Math.random() * 0.55);
+    const frac = clamp((cfg.radius / 3.86) * (0.45 + Math.random() * 0.55), 0.12, 0.92);
     const ang = Math.random() * Math.PI * 2;
-    ai.targetX = clamp(Math.cos(ang) * r, -PLAYER_LIMIT * 0.92, PLAYER_LIMIT * 0.92);
-    ai.targetZ = clamp(Math.sin(ang) * r, -PLAYER_LIMIT * 0.92, PLAYER_LIMIT * 0.92);
+    ai.targetX = clamp(Math.cos(ang) * frac * arena.playerLimitX, -arena.playerLimitX * 0.94, arena.playerLimitX * 0.94);
+    ai.targetZ = clamp(Math.sin(ang) * frac * arena.playerLimitZ, -arena.playerLimitZ * 0.94, arena.playerLimitZ * 0.94);
   }
 }
 
@@ -305,8 +357,8 @@ function computeAIInput(arena, dt) {
         ai.jumpCooldown = cfg.jumpCooldown;
       }
     } else if (ai.evadeRoll < cfg.evade) {
-      tx = clamp(player.x + nx * 2.7 + disc.vx * 0.08, -PLAYER_LIMIT, PLAYER_LIMIT);
-      tz = clamp(player.z + nz * 2.7 + disc.vz * 0.08, -PLAYER_LIMIT, PLAYER_LIMIT);
+      tx = clamp(player.x + nx * 2.7 + disc.vx * 0.08, -arena.playerLimitX, arena.playerLimitX);
+      tz = clamp(player.z + nz * 2.7 + disc.vz * 0.08, -arena.playerLimitZ, arena.playerLimitZ);
     } else {
       return { x: 0, z: 0, jump: false };
     }
@@ -321,9 +373,12 @@ function revealAt(arena, index) {
   if (arena.revealed[index]) return;
   arena.revealed[index] = true;
   arena.count += 1;
-  const t = tilePosition(index);
+  const t = tilePosition(index, arena.cols, arena.rows);
   arena.events.push({ type: 'reveal', tile: index, row: t.row, col: t.col, count: arena.count });
-  if (arena.count === GRID * GRID) arena.finished = true;
+  if (arena.count === arena.tileCount) {
+    arena.finished = true;
+    arena.events.push({ type: 'complete', count: arena.count });
+  }
 }
 
 function stepSub(arena, input, h, allowJump) {
@@ -387,18 +442,18 @@ function stepSub(arena, input, h, allowJump) {
   p.x += p.vx * h;
   p.z += p.vz * h;
 
-  if (p.x > PLAYER_LIMIT) {
-    p.x = PLAYER_LIMIT;
+  if (p.x > arena.playerLimitX) {
+    p.x = arena.playerLimitX;
     if (p.vx > 0) p.vx *= -0.25;
-  } else if (p.x < -PLAYER_LIMIT) {
-    p.x = -PLAYER_LIMIT;
+  } else if (p.x < -arena.playerLimitX) {
+    p.x = -arena.playerLimitX;
     if (p.vx < 0) p.vx *= -0.25;
   }
-  if (p.z > PLAYER_LIMIT) {
-    p.z = PLAYER_LIMIT;
+  if (p.z > arena.playerLimitZ) {
+    p.z = arena.playerLimitZ;
     if (p.vz > 0) p.vz *= -0.25;
-  } else if (p.z < -PLAYER_LIMIT) {
-    p.z = -PLAYER_LIMIT;
+  } else if (p.z < -arena.playerLimitZ) {
+    p.z = -arena.playerLimitZ;
     if (p.vz < 0) p.vz *= -0.25;
   }
 
@@ -422,8 +477,8 @@ function stepSub(arena, input, h, allowJump) {
   const total = playerWeight + DISC_WEIGHT;
   const avgX = (p.x * playerWeight + d.x * DISC_WEIGHT) / total;
   const avgZ = (p.z * playerWeight + d.z * DISC_WEIGHT) / total;
-  const targetRx = clamp((avgZ / RIM) * 2, -1, 1) * MAX_TILT;
-  const targetRz = -clamp((avgX / RIM) * 2, -1, 1) * MAX_TILT;
+  const targetRx = clamp((avgZ / arena.rimZ) * 2, -1, 1) * MAX_TILT;
+  const targetRz = -clamp((avgX / arena.rimX) * 2, -1, 1) * MAX_TILT;
 
   tilt.vx += ((targetRx - tilt.x) * TILT_STIFFNESS - tilt.vx * TILT_DAMPING) * h;
   tilt.vz += ((targetRz - tilt.z) * TILT_STIFFNESS - tilt.vz * TILT_DAMPING) * h;
@@ -449,27 +504,27 @@ function stepSub(arena, input, h, allowJump) {
   d.spin += (dSpeed * 1.9 + Math.abs(d.vx - d.vz) * 0.4) * h;
 
   let bumped = false;
-  if (d.x > DISC_LIMIT) {
-    d.x = DISC_LIMIT;
+  if (d.x > arena.discLimitX) {
+    d.x = arena.discLimitX;
     if (d.vx > 0) {
       if (d.vx > 1.4) bumped = true;
       d.vx *= -DISC_RESTITUTION;
     }
-  } else if (d.x < -DISC_LIMIT) {
-    d.x = -DISC_LIMIT;
+  } else if (d.x < -arena.discLimitX) {
+    d.x = -arena.discLimitX;
     if (d.vx < 0) {
       if (d.vx < -1.4) bumped = true;
       d.vx *= -DISC_RESTITUTION;
     }
   }
-  if (d.z > DISC_LIMIT) {
-    d.z = DISC_LIMIT;
+  if (d.z > arena.discLimitZ) {
+    d.z = arena.discLimitZ;
     if (d.vz > 0) {
       if (d.vz > 1.4) bumped = true;
       d.vz *= -DISC_RESTITUTION;
     }
-  } else if (d.z < -DISC_LIMIT) {
-    d.z = -DISC_LIMIT;
+  } else if (d.z < -arena.discLimitZ) {
+    d.z = -arena.discLimitZ;
     if (d.vz < 0) {
       if (d.vz < -1.4) bumped = true;
       d.vz *= -DISC_RESTITUTION;
@@ -494,8 +549,8 @@ function stepSub(arena, input, h, allowJump) {
     // Disc bounces away from the player, player gets knocked back a little.
     d.x = p.x - nx * (touchDist + 0.1);
     d.z = p.z - nz * (touchDist + 0.1);
-    d.x = clamp(d.x, -DISC_LIMIT, DISC_LIMIT);
-    d.z = clamp(d.z, -DISC_LIMIT, DISC_LIMIT);
+    d.x = clamp(d.x, -arena.discLimitX, arena.discLimitX);
+    d.z = clamp(d.z, -arena.discLimitZ, arena.discLimitZ);
     d.vx = -nx * impact;
     d.vz = -nz * impact;
     p.vx += nx * 3.1;
@@ -509,7 +564,7 @@ function stepSub(arena, input, h, allowJump) {
   // --- Tile reveals -------------------------------------------------------
   for (let i = 0; i < arena.revealed.length; i++) {
     if (arena.revealed[i]) continue;
-    const t = tilePosition(i);
+    const t = tilePosition(i, arena.cols, arena.rows);
     if (Math.abs(d.x - t.x) <= HALF_TILE && Math.abs(d.z - t.z) <= HALF_TILE) {
       revealAt(arena, i);
     }

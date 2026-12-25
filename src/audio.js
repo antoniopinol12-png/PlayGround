@@ -98,11 +98,31 @@ export class SoundEngine {
     });
   }
 
-  reveal(human = false, count = 0) {
-    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66];
-    const f = scale[Math.min(scale.length - 1, Math.floor(count / 4))] * (human ? 1 : 0.75);
-    this.tone({ freq: f, to: f * 1.25, dur: 0.13, type: 'sine', gain: human ? 0.16 : 0.045 });
-    if (human) this.tone({ freq: f * 2, dur: 0.07, type: 'triangle', gain: 0.05, delay: 0.025 });
+  reveal(human = false, count = 0, combo = 1, total = 50) {
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5, 1568, 1760, 1975.5, 2093];
+    const progress = total > 0 ? (count - 1) / total : 0;
+    const idx = Math.min(scale.length - 1, Math.floor(progress * scale.length) + Math.min(4, Math.max(0, combo - 1)));
+    const f = scale[idx] * (human ? 1 : 0.75);
+    const boost = human ? Math.min(0.05, Math.max(0, combo - 1) * 0.008) : 0;
+    this.tone({ freq: f, to: f * 1.25, dur: 0.13, type: 'sine', gain: (human ? 0.16 : 0.045) + boost });
+    if (human) {
+      this.tone({ freq: f * 2, dur: 0.07, type: 'triangle', gain: 0.05 + boost * 0.5, delay: 0.025 });
+      if (combo >= 3) {
+        this.tone({ freq: f * 3, dur: 0.06, type: 'sine', gain: 0.025, delay: 0.04 });
+      }
+    }
+  }
+
+  panelClear(human = false) {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568, 2093];
+    const g = human ? 0.18 : 0.06;
+    notes.forEach((f, i) => {
+      this.tone({ freq: f, dur: 0.3, type: 'triangle', gain: g, delay: i * 0.065 });
+      this.tone({ freq: f * 0.5, dur: 0.24, type: 'sine', gain: g * 0.35, delay: i * 0.065 });
+    });
+    this.tone({ freq: 1046.5, to: 2093, dur: 0.45, type: 'sine', gain: g * 0.75, delay: 0.42 });
+    this.tone({ freq: 1568, to: 3136, dur: 0.38, type: 'sine', gain: g * 0.45, delay: 0.48 });
+    if (human) this.noise({ dur: 0.55, gain: 0.06, freq: 3200, delay: 0.3 });
   }
 
   jump() {
