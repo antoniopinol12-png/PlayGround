@@ -11,6 +11,20 @@
   --red: #ff5d5d;
   --display: 'Lilita One', 'Arial Black', Impact, sans-serif;
   --body: 'Fredoka Variable', 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
+  /* Split-screen tracks: the human (bottom-left) gets the big cell. */
+  --cols: 1.5fr 1fr;
+  --rows: 1fr 1.5fr;
+  --split-x: 60%;
+  --split-y: 40%;
+}
+
+@media (orientation: portrait) {
+  :root {
+    --cols: 1.36fr 1fr;
+    --rows: 1fr 1.42fr;
+    --split-x: 57.63%;
+    --split-y: 41.32%;
+  }
 }
 
 * {
@@ -58,8 +72,8 @@ button:focus-visible {
   inset: 0;
   z-index: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
+  grid-template-columns: var(--cols);
+  grid-template-rows: var(--rows);
 }
 
 .sky-cell {
@@ -170,8 +184,8 @@ body[data-phase='menu'] #hud {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
+  grid-template-columns: var(--cols);
+  grid-template-rows: var(--rows);
 }
 
 .hud-cell {
@@ -508,8 +522,8 @@ body[data-phase='menu'] #hud {
 
 .timer {
   position: absolute;
-  left: 50%;
-  top: 50%;
+  left: var(--split-x);
+  top: var(--split-y);
   z-index: 6;
   transform: translate(-50%, -50%);
   display: flex;
@@ -643,6 +657,9 @@ body[data-phase='menu'] #hud {
   z-index: 5;
   display: none;
   pointer-events: none;
+  /* Controls sit closer to the centre of the human's (now larger) cell. */
+  --ctrl-inset-x: clamp(24px, 20%, 160px);
+  --ctrl-inset-y: clamp(18px, 10%, 56px);
 }
 
 body.is-touch .touch-controls {
@@ -651,9 +668,9 @@ body.is-touch .touch-controls {
 
 .joystick {
   position: absolute;
-  left: calc(12px + env(safe-area-inset-left, 0px));
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  width: min(22vw, 16.5vh, 100px);
+  left: calc(var(--ctrl-inset-x) + env(safe-area-inset-left, 0px));
+  bottom: calc(var(--ctrl-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: min(22vw, 16.5vh, 104px);
   aspect-ratio: 1;
   border-radius: 50%;
   border: 3px solid rgba(255, 249, 234, 0.92);
@@ -705,9 +722,9 @@ body.is-touch .touch-controls {
 
 .jump-btn {
   position: absolute;
-  right: calc(12px + env(safe-area-inset-right, 0px));
-  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
-  width: min(17vw, 14vh, 78px);
+  right: calc(var(--ctrl-inset-x) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--ctrl-inset-y) + env(safe-area-inset-bottom, 0px));
+  width: min(17vw, 14vh, 82px);
   aspect-ratio: 1;
   padding: 0;
   border: 3px solid var(--ink);
@@ -2025,9 +2042,12 @@ kbd.key-wide {
     box-shadow: 0 3px 0 rgba(13, 20, 60, 0.45), 0 0 0 3px rgba(255, 255, 255, 0.28);
   }
 
+  .touch-controls {
+    --ctrl-inset-x: clamp(14px, 15%, 52px);
+    --ctrl-inset-y: clamp(14px, 8%, 36px);
+  }
+
   .joystick {
-    left: calc(8px + env(safe-area-inset-left, 0px));
-    bottom: calc(9px + env(safe-area-inset-bottom, 0px));
     width: min(21vw, 16vh, 92px);
     border-width: 2.5px;
     box-shadow: 0 3px 0 rgba(13, 20, 60, 0.35), inset 0 0 0 4px rgba(255, 255, 255, 0.12);
@@ -2039,8 +2059,6 @@ kbd.key-wide {
   }
 
   .jump-btn {
-    right: calc(8px + env(safe-area-inset-right, 0px));
-    bottom: calc(9px + env(safe-area-inset-bottom, 0px));
     width: min(16.5vw, 14vh, 70px);
     border-width: 2.5px;
     box-shadow: 0 3px 0 var(--ink), 0 6px 10px rgba(13, 20, 60, 0.28);

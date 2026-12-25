@@ -2,11 +2,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GRID_COLS, GRID_ROWS, TILE_PITCH, TILE_SIZE, tilePosition } from './simulation.js';
 import {
-  PICTURES,
+  PHOTOS,
   COVER_THEMES,
-  getPicturePixels,
+  getPhotoTexture,
   makeCoverTexture,
-  makeTileTexture,
   makeDiscTexture,
   makeStarShape,
 } from './art.js';
@@ -23,10 +22,10 @@ export const ARENA_POSITIONS = [
 
 const FRAME_MARGIN = 0.56;
 const COVER_FLIGHT = 0.56;
-const TILE_POP = 0.5;
 const MAX_COMBO = 9;
 const SPARK_COUNT = 64;
 const RING_COUNT = 22;
+const FLASH_COUNT = 20;
 
 function std(color, extra = {}) {
   return new THREE.MeshStandardMaterial({ color, roughness: 0.58, metalness: 0.0, ...extra });
@@ -43,12 +42,10 @@ function easeOutCubic(x) {
 }
 
 let sharedCoverTextures = null;
-let sharedTileTexture = null;
 let sharedDiscTexture = null;
 
 function ensureTextures() {
   if (!sharedCoverTextures) sharedCoverTextures = [0, 1, 2, 3].map((i) => makeCoverTexture(i));
-  if (!sharedTileTexture) sharedTileTexture = makeTileTexture();
   if (!sharedDiscTexture) sharedDiscTexture = makeDiscTexture();
 }
 
@@ -65,16 +62,13 @@ export class ArenaView {
     this.layer = index + 1;
 
     ensureTextures();
-    this.picture = PICTURES[index % PICTURES.length];
+    this.photo = PHOTOS[index % PHOTOS.length];
     this.theme = COVER_THEMES[index % COVER_THEMES.length];
-    this.tileColors = getPicturePixels(index % PICTURES.length, cols, rows).map((hex) => new THREE.Color(hex));
     this._matrix = new THREE.Matrix4();
     this._pos = new THREE.Vector3();
     this._quat = new THREE.Quaternion();
     this._scale = new THREE.Vector3();
     this._euler = new THREE.Euler();
-    this._tmpColor = new THREE.Color();
-    this._white = new THREE.Color('#ffffff');
     this.shake = 0;
     this.shakeX = 0;
     this.shakeY = 0;
@@ -100,13 +94,12 @@ export class ArenaView {
       roughness: 0.5,
       metalness: 0,
     });
-    this.hiddenTopMat = new THREE.MeshStandardMaterial({
-      map: sharedTileTexture,
-      roughness: 0.46,
+    this.floorPhotoMat = new THREE.MeshStandardMaterial({
+      map: getPhotoTexture(index, cols, rows),
+      roughness: 0.52,
       metalness: 0,
     });
     this.coverSideMat = std(this.theme.dark, { roughness: 0.6 });
-    this.tileSideMat = std('#f5e7cd', { roughness: 0.65 });
     this.cornerMat = std('#ff8a1f', { roughness: 0.45 });
     this.underlayMat = std('#1c205b', { roughness: 0.8 });
     this.shellMat = std('#c94f2a', {
@@ -168,6 +161,18 @@ export class ArenaView {
     underlay.position.y = 0.225;
     board.add(underlay);
 
+    // Funny photo printed on the unlocked floor: it is uncovered tile by tile
+    // as the covers fly off, so cleaning a panel reveals the whole picture.
+    const photoW = this.cols * TILE_PITCH - 0.02;
+    const photoD = this.rows * TILE_PITCH - 0.02;
+    this.floorW = photoW;
+    this.floorD = photoD;
+    const photoFloor = new THREE.Mesh(new THREE.PlaneGeometry(photoW, photoD), this.floorPhotoMat);
+    photoFloor.rotation.x = -Math.PI / 2;
+    photoFloor.position.y = 0.292;
+    photoFloor.renderOrder = 0;
+    board.add(photoFloor);
+
     // Coloured corner bumpers (tinted with the chosen character colour).
     this.cornerCaps = [];
     const capGeo = new RoundedBoxGeometry(0.62, 0.2, 0.62, 3, 0.09);
@@ -217,29 +222,23 @@ export class ArenaView {
     const N = this.tileCount;
     const coverW = TILE_PITCH - 0.02;
     const coverY = TILE_TOP - 0.05;
-    // The top planes are baked slightly above their matching body boxes so
-    // both instanced meshes can share exactly the same transform matrix.
+    // The top plane is baked slightly above its body box so both instanced
+    // meshes share exactly the same transform matrix.
     const coverTopGeo = new THREE.PlaneGeometry(coverW, coverW).rotateX(-Math.PI / 2).translate(0, 0.052, 0);
     const coverBodyGeo = new THREE.BoxGeometry(coverW, 0.1, coverW);
-    const hiddenTopGeo = new THREE.PlaneGeometry(TILE_SIZE, TILE_SIZE).rotateX(-Math.PI / 2).translate(0, 0.05, 0);
-    const hiddenBodyGeo = new THREE.BoxGeometry(TILE_SIZE, 0.09, TILE_SIZE);
 
-    const makeInstanced = (geo, mat, withColor = false) => {
+    const makeInstanced = (geo, mat) => {
       const mesh = new THREE.InstancedMesh(geo, mat, N);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
-      if (withColor) mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(N * 3), 3);
-      if (withColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
       this.board.add(mesh);
       return mesh;
     };
 
-    // Four instanced draws replace 200 individual tile meshes, keeping all
-    // four split-screen boards light enough to stay smooth on phones.
+    // Two instanced draws per board: the covers are the only tile geometry
+    // because the funny photo is a single plane printed on the floor below.
     this.coverTops = makeInstanced(coverTopGeo, this.coverTopMat);
     this.coverBodies = makeInstanced(coverBodyGeo, this.coverSideMat);
-    this.hiddenTops = makeInstanced(hiddenTopGeo, this.hiddenTopMat, true);
-    this.hiddenBodies = makeInstanced(hiddenBodyGeo, this.tileSideMat);
 
     for (let i = 0; i < N; i++) {
       const t = tilePosition(i, this.cols, this.rows);
@@ -248,13 +247,8 @@ export class ArenaView {
         x: t.x,
         z: t.z,
         baseY: coverY,
-        color: this.tileColors[i],
         state: 'hidden',
-        visible: false,
         t: 0,
-        popT: 0,
-        glow: 0,
-        colorDirty: true,
         dirX: 0,
         dirZ: 0,
         spinX: 0,
@@ -264,7 +258,7 @@ export class ArenaView {
     this.syncTileInstances();
   }
 
-  /** Composes the shared matrix for one tile's top plane + body pair. */
+  /** Composes the shared matrix for one cover's top plane + body pair. */
   setInstancePair(topMesh, bodyMesh, index, x, y, z, rx, ry, rz, sx, sy, sz) {
     this._pos.set(x, y, z);
     this._euler.set(rx, ry, rz);
@@ -275,9 +269,8 @@ export class ArenaView {
     bodyMesh.setMatrixAt(index, this._matrix);
   }
 
-  /** Writes every tile transform and colour; cheap for 50 tiles. */
+  /** Writes every cover transform; cheap for 50 tiles. */
   syncTileInstances() {
-    let colorsDirty = false;
     for (const tile of this.tiles) {
       // Cover: intact while hidden, tumbling away while flying, gone afterwards.
       if (tile.state === 'hidden') {
@@ -302,30 +295,9 @@ export class ArenaView {
       } else {
         this.setInstancePair(this.coverTops, this.coverBodies, tile.index, tile.x, tile.baseY, tile.z, 0, 0, 0, 0.0001, 0.0001, 0.0001);
       }
-
-      // Picture tile: pops in with overshoot, then rests flat.
-      if (!tile.visible) {
-        this.setInstancePair(this.hiddenTops, this.hiddenBodies, tile.index, tile.x, tile.baseY, tile.z, 0, 0, 0, 0.0001, 0.0001, 0.0001);
-      } else {
-        const p = Math.min(1, tile.popT / TILE_POP);
-        const s = 0.22 + 0.78 * easeOutCubic(p) + Math.sin(p * Math.PI) * 0.14;
-        const popLift = tile.popT < TILE_POP ? Math.sin(p * Math.PI) * 0.19 : 0;
-        const sy = 1 + (1 - p) * 0.12;
-        this.setInstancePair(this.hiddenTops, this.hiddenBodies, tile.index, tile.x, tile.baseY + popLift, tile.z, 0, 0, 0, s, sy, s);
-      }
-
-      if (tile.colorDirty || tile.glow > 0) {
-        this._tmpColor.copy(tile.color).lerp(this._white, tile.glow * 0.55);
-        this.hiddenTops.setColorAt(tile.index, this._tmpColor);
-        colorsDirty = true;
-        if (tile.glow <= 0) tile.colorDirty = false;
-      }
     }
     this.coverTops.instanceMatrix.needsUpdate = true;
     this.coverBodies.instanceMatrix.needsUpdate = true;
-    this.hiddenTops.instanceMatrix.needsUpdate = true;
-    this.hiddenBodies.instanceMatrix.needsUpdate = true;
-    if (colorsDirty && this.hiddenTops.instanceColor) this.hiddenTops.instanceColor.needsUpdate = true;
   }
 
   buildDisc() {
@@ -415,6 +387,52 @@ export class ArenaView {
       this.board.add(mesh);
       this.rings.push({ mesh, mat, life: 0, maxLife: 0.5, startScale: 0.5, endScale: 2, startOpacity: 0.9 });
     }
+
+    // Quick additive flashes that pop over each tile as its cover flies away.
+    this.flashes = [];
+    const flashGeo = new THREE.PlaneGeometry(1, 1);
+    for (let i = 0; i < FLASH_COUNT; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: '#fff2a8',
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      });
+      const mesh = new THREE.Mesh(flashGeo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = TILE_TOP + 0.016;
+      mesh.visible = false;
+      mesh.renderOrder = 2;
+      this.board.add(mesh);
+      this.flashes.push({
+        mesh,
+        mat,
+        life: 0,
+        maxLife: 0.36,
+        sizeX: TILE_SIZE,
+        sizeY: TILE_SIZE,
+        startOpacity: 0.9,
+      });
+    }
+  }
+
+  emitFlash(x, z, { sizeX = TILE_SIZE, sizeY = TILE_SIZE, life = 0.36, color = '#fff2a8', opacity = 0.9 } = {}) {
+    for (const flash of this.flashes) {
+      if (flash.life > 0) continue;
+      flash.life = life;
+      flash.maxLife = life;
+      flash.sizeX = sizeX;
+      flash.sizeY = sizeY;
+      flash.startOpacity = opacity;
+      flash.mat.color.set(color);
+      flash.mat.opacity = opacity;
+      flash.mesh.position.set(x, TILE_TOP + 0.016, z);
+      flash.mesh.scale.set(sizeX * 0.82, sizeY * 0.82, 1);
+      flash.mesh.visible = true;
+      return;
+    }
   }
 
   emitSparks(x, y, z, count = 7, power = 1) {
@@ -490,11 +508,7 @@ export class ArenaView {
   reset() {
     for (const tile of this.tiles) {
       tile.state = 'hidden';
-      tile.visible = false;
       tile.t = 0;
-      tile.popT = 0;
-      tile.glow = 0;
-      tile.colorDirty = true;
     }
     this.syncTileInstances();
     for (const s of this.sparks) {
@@ -505,6 +519,11 @@ export class ArenaView {
       ring.life = 0;
       ring.mesh.visible = false;
       ring.mat.opacity = 0;
+    }
+    for (const flash of this.flashes) {
+      flash.life = 0;
+      flash.mesh.visible = false;
+      flash.mat.opacity = 0;
     }
     this.discPulse = 0;
     this.shake = 0;
@@ -530,11 +549,7 @@ export class ArenaView {
     if (!tile || tile.state !== 'hidden') return;
     const level = Math.max(1, Math.min(MAX_COMBO, combo));
     tile.state = 'flying';
-    tile.visible = true;
     tile.t = 0;
-    tile.popT = 0;
-    tile.glow = 1;
-    tile.colorDirty = true;
     const cx = tile.x;
     const cz = tile.z;
     const dx = cx === 0 ? (Math.random() - 0.5) * 2 : Math.sign(cx) * 0.4 + (Math.random() - 0.5);
@@ -547,6 +562,13 @@ export class ArenaView {
 
     // Juicier every time: combos add sparkles, a bigger ring, a brighter pop.
     const sparkCount = 7 + Math.min(8, level) * 2;
+    this.emitFlash(tile.x, tile.z, {
+      sizeX: TILE_SIZE,
+      sizeY: TILE_SIZE,
+      life: 0.34 + Math.min(3, level - 1) * 0.03,
+      color: level >= 4 ? '#ffe14d' : this.theme.light,
+      opacity: 0.62 + Math.min(4, level - 1) * 0.07,
+    });
     this.emitSparks(tile.x, TILE_TOP + 0.3, tile.z, sparkCount, 0.95 + Math.min(5, level - 1) * 0.08);
     this.emitRing(tile.x, tile.z, {
       life: 0.44 + Math.min(4, level - 1) * 0.03,
@@ -566,6 +588,14 @@ export class ArenaView {
     this.fireworkTimer = 0;
     this.shake = Math.max(this.shake, 0.56);
     const reach = Math.max(this.halfX, this.halfZ);
+    // Golden flash over the freshly revealed funny photo.
+    this.emitFlash(0, 0, {
+      sizeX: this.floorW,
+      sizeY: this.floorD,
+      life: 0.85,
+      color: '#ffe98a',
+      opacity: 0.6,
+    });
     this.emitRing(0, 0, { life: 1.15, startScale: 0.9, endScale: reach * 2.1, color: '#ffe14d', opacity: 1 });
     this.emitRing(0, 0, { life: 1.45, startScale: 0.4, endScale: reach * 2.7, color: this.theme.light, opacity: 0.85 });
     this.emitRing(0, 0, { life: 1.8, startScale: 0.3, endScale: reach * 3.2, color: '#ffffff', opacity: 0.55 });
@@ -686,16 +716,29 @@ export class ArenaView {
     this.playerShadow.scale.setScalar(1 - airNorm * 0.32);
     this.playerShadowMat.opacity = 0.24 * (1 - airNorm * 0.45);
 
-    // Tiles: cover flies off, picture pops in with overshoot and a soft flash.
+    // Tiles: covers fly off and uncover the funny photo underneath.
     for (const tile of this.tiles) {
       if (tile.state === 'flying') {
         tile.t += dt;
         if (tile.t >= COVER_FLIGHT) tile.state = 'revealed';
       }
-      if (tile.popT < TILE_POP) tile.popT = Math.min(TILE_POP, tile.popT + dt);
-      if (tile.glow > 0) tile.glow = Math.max(0, tile.glow - dt * 2.7);
     }
     this.syncTileInstances();
+
+    // Additive tile flashes.
+    for (const flash of this.flashes) {
+      if (flash.life <= 0) continue;
+      flash.life -= dt;
+      if (flash.life <= 0) {
+        flash.mesh.visible = false;
+        flash.mat.opacity = 0;
+        continue;
+      }
+      const p = 1 - flash.life / flash.maxLife;
+      const grow = 0.82 + 0.42 * easeOutCubic(p);
+      flash.mesh.scale.set(flash.sizeX * grow, flash.sizeY * grow, 1);
+      flash.mat.opacity = flash.startOpacity * Math.pow(1 - p, 2);
+    }
 
     // Sparkles.
     for (const s of this.sparks) {

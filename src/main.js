@@ -12,6 +12,7 @@ import {
   shapeForViewport,
 } from './simulation.js';
 import { ArenaView, ARENA_Y } from './arenaScene.js';
+import { preloadPhotos } from './art.js';
 import { CHARACTERS, CHARACTER_BY_ID, avatarSvg } from './characters.js';
 import { SoundEngine } from './audio.js';
 
@@ -1085,7 +1086,7 @@ function showResult(result) {
     winnerAvatarEl.style.setProperty('--winner-color', '#8fdcff');
     winnerAvatarEl.innerHTML = STAR_MEDAL_SVG;
     winnerSubtitleEl.textContent = `¡Vaya duelo! ${names.join(' y ')} han acabado con las mismas casillas. ¿Otra ronda para desempatar?`;
-    winnerReasonEl.textContent = reason === 'complete' ? 'Dibujos completados a la vez' : 'Tiempo agotado · Empate en casillas';
+    winnerReasonEl.textContent = reason === 'complete' ? 'Fotos completadas a la vez' : 'Tiempo agotado · Empate en casillas';
   } else {
     const idx = only >= 0 ? only : winners[0];
     const meta = CHARACTER_BY_ID[state.assignments[idx]];
@@ -1096,18 +1097,18 @@ function showResult(result) {
       winnerEyebrowEl.textContent = '¡CAMPEÓN DEL EQUILIBRIO!';
       winnerSubtitleEl.textContent =
         reason === 'complete'
-          ? '¡Tu marco se ha inclinado justo donde hacía falta! Has completado el dibujo secreto.'
+          ? '¡Tu marco se ha inclinado justo donde hacía falta! Has completado la foto secreta.'
           : '¡Buen pulso! Has destapado más casillas que nadie cuando se ha acabado el tiempo.';
     } else {
       winnerTitleEl.classList.add('is-loss');
       winnerEyebrowEl.textContent = 'FIN DE LA PARTIDA';
       winnerSubtitleEl.textContent =
         reason === 'complete'
-          ? 'La CPU ha completado su dibujo antes que nadie. ¡Pide la revancha!'
+          ? 'La CPU ha completado su foto antes que nadie. ¡Pide la revancha!'
           : 'La CPU ha destapado más casillas al acabar el tiempo. ¡La próxima es tuya!';
     }
     if (reason === 'complete') {
-      winnerReasonEl.textContent = `Dibujo completado · ${Math.max(...counts)}/${TOTAL_TILES} casillas`;
+      winnerReasonEl.textContent = `Foto completada · ${Math.max(...counts)}/${TOTAL_TILES} casillas`;
     } else {
       winnerReasonEl.textContent = `Tiempo agotado · ${Math.max(...counts)}/${TOTAL_TILES} casillas`;
     }
@@ -1297,6 +1298,9 @@ async function init() {
   buildHud();
   buildMenu();
   updateSoundUI();
+
+  // Load the funny photos before building the board floors.
+  await preloadPhotos();
 
   try {
     initScene();
