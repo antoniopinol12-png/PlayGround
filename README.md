@@ -16,3 +16,13 @@
 - 👤 [Explore the creator's projects](https://go.ondev.store/antoniopinol12-png).
 - 🌍 [Create with OMGithub](https://go.ondev.store/).
 <!-- omgithub:readme:end -->
+
+## El Diario de la Boticaria
+
+`index.html` is a complete, dependency-free falling-block puzzle game with an original Chinese imperial pharmacy fantasy style. Open it directly in a modern browser or serve the repository root.
+
+- 10×20 cabinet board, seven ingredient tetrominoes, hold, three-piece next preview, ghost piece, soft/hard drop, and wall-kick rotation.
+- Completing rows prepares remedies, levels up every 10 lines with faster gravity, and occasionally drops a poison flask that clears a 3×3 area on landing.
+- Mei Lian, an original young court apothecary, reacts to gameplay with expressions and speech bubbles.
+- Keyboard controls (`←/→`, `↑/Z/X`, `↓`, `Space`, `C/Shift`, `P/Esc`, `R`, `M`) and multi-touch on-screen controls for phones, tablets, and touch laptops.
+- Score, saved record, sound preference, pause, restart, and code-generated Web Audio sounds. No external libraries, images, or fonts are loaded.
